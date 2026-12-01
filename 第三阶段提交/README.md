@@ -1,14 +1,30 @@
 # 第 10–13 周数据库编程与事务处理
 
-本目录包含 B 负责的库存与补货实现、独立测试、并发交接和报告草稿。完整 v2.0 按第 13 周要求汇合 A 的销售与订单 SQL、窗口查询和双会话实测证据。
+本目录包含销售结账、库存与补货、销售报表及并发实验。销售侧安装方法、样例金额、双会话执行顺序和验收入口见 [A 侧交接](A侧交接.md)。
+
+## 助教验收入口
+
+**四周共用一套 v2.0 程序与测试库，每周可以按表核对代码、用例和结果。** 请从完整仓库准备环境。初始化会调用前几周的建库脚本和 `第7-9周业务产出` 里的应用初始化代码。第 13 周沿用第 12 周的结账与补货事务，重放前按顺序重置专用测试基线。
+
+| 周次 | 实现代码 | 验收用例与结果 |
+|---|---|---|
+| 第 10 周 | [存储过程](代码/procedure.sql)、[函数](代码/function.sql) | [库存与函数断言](测试/10_11_inventory_checks.sql)、[销售断言](测试/sales_checks.sql)、[第 10 周结果](结果/第10周结果记录.md) |
+| 第 11 周 | [触发器](代码/trigger.sql)、[窗口查询](代码/window_query.sql) | [库存与触发器断言](测试/10_11_inventory_checks.sql)、[窗口查询验算](测试/sales_reporting_checks.py)、[第 11 周结果](结果/第11周结果记录.md) |
+| 第 12 周 | [分类递归](代码/recursive_query.sql)、[结账事务](代码/order_transaction.sql)、[补货事务](代码/restock_transaction.sql) | [结账断言](测试/sales_checks.sql)、[补货用例](测试/12_restock_checks.sql)、[分类用例](测试/12_category_checks.sql)、[第 12 周结果](结果/第12周结果记录.md) |
+| 第 13 周 | [九组 A/B 脚本与执行顺序](A侧交接.md#第-13-周逐步复现)、[独立清理](代码/第13周并发/cleanup.sql) | [库存初始化](测试/baseline.sql)、[订单初始化](测试/sales_baseline.sql)、[验收驱动](测试/run_sales_acceptance.py)、[第 13 周结果](结果/第13周结果记录.md) |
+
+[最终报告（SYSU LaTeX，9 页）](报告/第三阶段实验报告-修订版.pdf)按周展示截图与实测结果，第 1 节列明郑立峰负责 A、李维政负责 B，第 2–6 节解释业务设计。[课程验收对照](结果/课程验收对照.md)逐项列出课件要求与对应证据，[AI 使用记录](ai_log.md)记录辅助过程和验证结论。
+
+原版并发脚本在 SQL Server 上通过九轮实测，原始输出和 SSMS 截图已归档。分场景的 A/B 脚本通过了 30 段业务语句比对、语法检查和九组离线流程检查。分拆后的 SQL Server 重放仍待验证。
 
 | 要找的内容 | 入口 |
 |---|---|
 | 库存调整、警戒值、补货量 | [procedure.sql](代码/procedure.sql) · [function.sql](代码/function.sql) |
 | 库存流水表与触发器 | [inventory_schema.sql](代码/inventory_schema.sql) · [trigger.sql](代码/trigger.sql) |
 | 补货验收、分类递归 | [restock_transaction.sql](代码/restock_transaction.sql) · [recursive_query.sql](代码/recursive_query.sql) |
-| 第 13 周共用基线、来源字段与并发交接 | [设计与交接](设计与交接.md) · [baseline.sql](测试/baseline.sql) · [hold_restock.sql](测试/hold_restock.sql) |
-| 验证状态与报告 | [结果记录](结果/README.md) · [报告源码](报告/main.tex) · [AI 使用记录](ai_log.md) |
+| 第 13 周并发脚本、基线和清理 | [九组 A/B 脚本及执行顺序](A侧交接.md#第-13-周逐步复现) · [库存初始化](测试/baseline.sql) · [订单初始化](测试/sales_baseline.sql) · [清理脚本](代码/第13周并发/cleanup.sql) |
+| 共用来源字段与补货暂停接口 | [设计与交接](设计与交接.md) · [hold_restock.sql](测试/hold_restock.sql) |
+| 验证状态与报告 | [带图的每周结果](结果/README.md) · [SYSU LaTeX 总报告](报告/第三阶段实验报告-修订版.pdf) · [报告源码](报告/main.tex) · [AI 使用记录](ai_log.md) |
 
 ## 准备第三阶段样例库
 
@@ -24,7 +40,7 @@ $env:COURSE_DEMO_PASSWORD = [System.Net.NetworkCredential]::new('', $demoPasswor
 python '.\第三阶段提交\prepare_stage3.py'
 ```
 
-初始化创建 `AnimeGoodsStoreDB_Week6App_Stage3`。脚本按原 01–07、第六周迁移、Web 认证结构、第三阶段库存对象和 Web 账号的顺序执行。第三阶段使用 `course_stage3_` SQL 登录前缀。这套连接配置的 `inventory_v2` 为 `true`，应用据此选择库存存储过程和表单。
+初始化创建 `AnimeGoodsStoreDB_Week6App_Stage3`。脚本依次安装原 01–07、第六周迁移、Web 认证结构、第三阶段库存与销售对象，并创建 Web 账号。第三阶段使用 `course_stage3_` SQL 登录前缀。配置启用 `inventory_v2` 和 `sales_v2`，应用据此选择库存与结账入口。
 
 如果已有第三阶段库和配置，直接设好 `COURSE_CONFIG` 并启动。初始化遇到同名库、配置或登录会停止。安装新版本对象时在专用数据库中单独执行相应的 `CREATE OR ALTER` 脚本。
 
@@ -61,8 +77,6 @@ SQL 断言脚本末尾输出 `PASS` 才算通过。将各查询窗口的实际�
 python -m pytest -q '第三阶段提交/测试/test_web_inventory.py' '第7-9周业务产出/tests/test_password_reset.py'
 ```
 
-## v2.0 合并核对
+## 网页验收
 
-- 把销售过程、函数和订单触发器加入现有的 `procedure.sql`、`function.sql`、`trigger.sql`。补充 `window_query.sql`、`order_transaction.sql`、双会话脚本及实测结果。
-- 日常 Web 源码在 `第7-9周业务产出`。A 的 SQL 结账调用就位后，在该位置替换过渡结账，在安装顺序中加入订单事务和它需要的 schema 变更。
-- 在同一测试库重跑库存、销售和两会话脚本。验收记录应能查到对应的会话号、订单或采购单、商品、前后库存和流水。按实际输出补齐阶段报告和组内分工记录。
+日常 Web 源码在 `第7-9周业务产出`。新建 A 验收库会安装销售和库存程序对象，网页通过 `sales_v2` 使用数据库结账入口。查看已成交订单、库存流水与日报时，从[现场展示顺序](结果/课程验收对照.md#现场展示顺序)进入。

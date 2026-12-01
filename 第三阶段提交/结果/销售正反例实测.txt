@@ -1,0 +1,34 @@
+database_name
+-------------
+AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance
+order_no|order_status|registered_total|paid_total|discount
+--------|------------|----------------|----------|--------
+W13-S-PQ|COMPLETED|45.00|42.76|2.24
+WEB0000010000|COMPLETED|25.00|23.76|1.24
+sample|paid_rate|paid_unit_price|unit_discount
+------|---------|---------------|-------------
+MEMBER|.950|11.88|.62
+GUEST|1.000|12.50|.00
+sample|quote_rows
+------|----------
+INVALID_MEMBER|0
+INVALID_PRICE|0
+NULL_MEMBER|0
+order_count|sale_qty|sale_amount
+-----------|--------|-----------
+2|5|66.52
+product_id|product_name|sale_qty|sale_amount|order_count
+----------|------------|--------|-----------|-----------
+90001301|并发样例 P|3|35.64|2
+90001302|并发样例 Q|2|30.88|2
+order_count|sale_qty|sale_amount
+-----------|--------|-----------
+0|0|.00
+product_id|product_name|sale_qty|sale_amount|order_count
+----------|------------|--------|-----------|-----------
+sample|error_code|result
+------|----------|------
+REVERSED_DATES|53210|请输入有效的起止日期。
+sample|error_code|result
+------|----------|------
+NULL_DATE|53210|请输入有效的起止日期。

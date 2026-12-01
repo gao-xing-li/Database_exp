@@ -1,7 +1,9 @@
 """参数均经绑定传入，SQL 的表名、字段和排序固定，不接受外部 SQL 片段。"""
 class Repository:
-    def __init__(self, cursor):
+    def __init__(self, cursor, *, sales_v2=False):
         self.cursor = cursor
+        self.sales_v2 = sales_v2
+        self.price_lines = "dbo.WebSaleLinePrice" if sales_v2 else "dbo.SalesOrderItem"
 
     def all(self, sql, params=()):
         self.cursor.execute(sql, params)
@@ -91,14 +93,22 @@ class Repository:
         return self.one("EXEC dbo.SetInventoryReorderPoint @product_id=%s, @reorder_point=%s",
                         (product_id, reorder_point))
 
+    def checkout_v2(self, order_id, employee_id):
+        return self.one("EXEC dbo.CompleteSpotOrder @order_id=%s,@employee_id=%s", (order_id, employee_id))
+
     def set_inventory_sale_context(self, employee_id, order_id):
         self.execute("EXEC dbo.SetInventoryAuditContext 'SALE', %s, %s", (employee_id, order_id))
+
+    def sales_statistics(self, first, last):
+        summary = self.one("EXEC dbo.SalesStatistics @first=%s,@last=%s", (first, last))
+        self.cursor.nextset()
+        return {"summary": summary, "products": self.cursor.fetchall()}
 
     def orders(self, member_id=None):
         return self.all("SELECT TOP (200) o.order_id,o.order_no,o.order_type,o.member_id,o.cashier_id,"
                         "o.order_time,o.order_status,COUNT(i.product_id) AS item_count,"
                         "COALESCE(SUM(i.quantity*i.unit_price),0) AS amount "
-                        "FROM dbo.SalesOrder o LEFT JOIN dbo.SalesOrderItem i ON i.order_id=o.order_id "
+                        f"FROM dbo.SalesOrder o LEFT JOIN {self.price_lines} i ON i.order_id=o.order_id "
                         "WHERE (%s IS NULL OR o.member_id=%s) "
                         "GROUP BY o.order_id,o.order_no,o.order_type,o.member_id,o.cashier_id,o.order_time,o.order_status "
                         "ORDER BY o.order_id DESC", (member_id, member_id))
@@ -110,7 +120,7 @@ class Repository:
 
     def items(self, order_id):
         return self.all("SELECT i.*,p.product_name,p.product_code,i.quantity*i.unit_price AS amount "
-                        "FROM dbo.SalesOrderItem i JOIN dbo.Product p ON p.product_id=i.product_id "
+                        f"FROM {self.price_lines} i JOIN dbo.Product p ON p.product_id=i.product_id "
                         "WHERE order_id=%s ORDER BY i.product_id", (order_id,))
 
     def item(self, order_id, product_id):
@@ -144,6 +154,8 @@ class Repository:
         self.execute("UPDATE dbo.SalesOrder SET order_status='COMPLETED',order_time=SYSDATETIME() WHERE order_id=%s", (order_id,))
 
     def cancel_order(self, order_id):
+        if self.sales_v2:
+            return self.execute("EXEC dbo.CancelSpotDraft @order_id=%s", (order_id,))
         self.execute("UPDATE dbo.SalesOrder SET order_status='CANCELLED' WHERE order_id=%s", (order_id,))
 
     def delete_order(self, order_id):

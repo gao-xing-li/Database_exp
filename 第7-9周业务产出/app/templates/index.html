@@ -16,7 +16,11 @@
   <main><header><div class="breadcrumb">经营工作台 <span>/</span> <span id="breadcrumb">商品目录</span></div><div class="account"><span id="user-label"></span><button id="logout" class="subtle">退出</button></div></header><div class="content"><div class="page-title"><div><p class="eyebrow">STORE OPERATIONS</p><h1 id="page-title">商品目录</h1><p class="muted" id="page-description">整理每一种喜欢，了解每一件商品。</p></div><span class="version">v1.0 / 现货经营</span></div>
     <section class="metrics" id="page-metrics" aria-label="当前页面概览"><article><span id="metric-products-label">商品数量</span><strong id="metric-products">—</strong><small id="metric-products-hint">当前检索结果，最多200件</small></article><article><span id="metric-stock-label">在售商品</span><strong id="metric-stock">—</strong><small id="metric-stock-hint">当前列表已上架商品</small></article><article><span id="metric-low-label">非在售商品</span><strong id="metric-low">—</strong><small id="metric-low-hint">待上架或停售商品</small></article></section>
     <section class="panel" id="product-panel"><div class="toolbar"><form id="search-form" class="search"><input id="search" maxlength="100" placeholder="搜索商品名称或编号" aria-label="搜索商品"><button type="submit">查询</button></form><button class="primary" id="add-product" hidden>＋ 新增商品</button></div><p id="inventory-note" class="hint" hidden>通过调库存登记入库、盘盈或盘亏，并维护补货警戒值。</p><div class="table-wrap"><table><thead id="product-headings"><tr><th>商品</th><th>类别 / IP</th><th>售价</th><th>可售 / 预留</th><th>状态</th><th class="right">操作</th></tr></thead><tbody id="product-rows"></tbody></table></div><div class="panel-foot" id="product-foot">商品与库存实时查询 · 草稿订单暂不占用库存</div></section>
-    <section class="panel" id="order-panel" hidden><div class="toolbar"><h2 id="orders-title">销售订单</h2><div><button data-action="refresh-orders">刷新</button> <button id="new-order" class="primary" hidden>＋ 创建草稿</button></div></div><div class="table-wrap"><table><thead><tr><th>订单编号</th><th>会员</th><th>状态</th><th>明细 / 金额</th><th>完成时间</th><th>操作</th></tr></thead><tbody id="order-rows"></tbody></table></div><div class="panel-foot">最近 200 笔订单 · 已完成和已取消订单保留历史记录</div></section>
+    <section class="panel" id="order-panel" hidden><div class="toolbar"><h2 id="orders-title">销售订单</h2><div><button data-action="refresh-orders">刷新</button> <button id="new-order" class="primary" hidden>＋ 创建草稿</button></div></div><div class="table-wrap"><table><thead><tr><th>订单编号</th><th>会员</th><th>状态</th><th>明细 / 金额</th><th>完成时间</th><th>操作</th></tr></thead><tbody id="order-rows"></tbody></table></div>
+    {% if sales_v2 %}<details id="sales-report" hidden><summary>按日期查看销售统计</summary>
+      <form id="sales-report-form" class="toolbar"><label>开始日期<input type="date" name="first" required></label>
+      <label>结束日期<input type="date" name="last" required></label><button type="submit">查询成交</button></form>
+      <div id="sales-report-result" aria-live="polite"></div></details>{% endif %}<div class="panel-foot">最近 200 笔订单 · 已完成和已取消订单保留历史记录</div></section>
     <section class="panel order-detail" id="detail-panel" hidden></section>
   </div></main>
 </div>
@@ -37,6 +41,6 @@
     </div>
   </form>
 </dialog>
-<dialog id="new-order-dialog"><form id="new-order-form"><div class="dialog-title"><h2>创建现货订单</h2><button type="button" data-close="new-order-dialog" aria-label="关闭">×</button></div><label>购买会员<select name="member_id"></select></label><p class="hint">先建立草稿，再添加商品明细。选择散客时不记录会员。</p><div class="dialog-actions"><button type="button" data-close="new-order-dialog">取消</button><button class="primary" type="submit">创建草稿</button></div></form></dialog>
+<dialog id="new-order-dialog"><form id="new-order-form"><div class="dialog-title"><h2>创建现货订单</h2><button type="button" data-close="new-order-dialog" aria-label="关闭">×</button></div><label>顾客身份<select name="member_id"></select></label><p class="hint">先建立草稿，再添加商品明细。选择散客时不记录会员。</p><div class="dialog-actions"><button type="button" data-close="new-order-dialog">取消</button><button class="primary" type="submit">创建草稿</button></div></form></dialog>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 </body></html>

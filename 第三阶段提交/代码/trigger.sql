@@ -36,3 +36,47 @@ BEGIN
        OR COALESCE(d.reserved_qty, 0) <> COALESCE(i.reserved_qty, 0);
 END;
 GO
+
+-- 订单状态变更时，对本条语句中的全部现货订单进行集合检查。
+CREATE OR ALTER TRIGGER dbo.CheckSpotCompletion ON dbo.SalesOrder AFTER INSERT,UPDATE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT UPDATE(order_status) RETURN;
+    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON i.order_id=d.order_id
+               WHERE d.order_type='SPOT' AND d.order_status='COMPLETED')
+        THROW 53202,N'已完成订单不能再次完成或更改状态。',1;
+    DECLARE @orders TABLE(order_id int PRIMARY KEY, member_id int);
+    INSERT @orders SELECT order_id,member_id FROM inserted WHERE order_type='SPOT' AND order_status='COMPLETED';
+    IF NOT EXISTS(SELECT 1 FROM @orders) RETURN;
+    IF EXISTS(SELECT 1 FROM @orders o LEFT JOIN deleted d ON d.order_id=o.order_id
+              WHERE d.order_id IS NULL OR d.order_status<>'CREATED')
+        THROW 53202,N'现货须从草稿完成。',1;
+    IF EXISTS(SELECT 1 FROM @orders o WHERE NOT EXISTS(SELECT 1 FROM dbo.SalesOrderItem i WHERE i.order_id=o.order_id))
+        THROW 53205,N'订单缺少明细。',1;
+    IF EXISTS(SELECT 1 FROM @orders o JOIN dbo.SalesOrderItem i ON i.order_id=o.order_id
+        LEFT JOIN dbo.Product p ON p.product_id=i.product_id
+        OUTER APPLY dbo.SaleQuote(IIF(o.member_id IS NULL,0,1),i.unit_price) q
+        WHERE p.product_id IS NULL OR p.product_status<>'ON_SALE' OR i.quantity<=0 OR q.paid_unit_price IS NULL
+        OR i.paid_unit_price IS NULL OR i.paid_rate IS NULL OR i.paid_unit_price<>q.paid_unit_price OR i.paid_rate<>q.paid_rate)
+        THROW 53207,N'商品、数量或成交金额不符合结账条件。',1;
+    IF EXISTS(SELECT 1 FROM (SELECT i.product_id,SUM(CONVERT(bigint,i.quantity)) AS needed
+            FROM @orders o JOIN dbo.SalesOrderItem i ON i.order_id=o.order_id GROUP BY i.product_id) d
+        LEFT JOIN dbo.Inventory s ON s.product_id=d.product_id
+        WHERE s.product_id IS NULL OR s.on_hand_qty-s.reserved_qty<d.needed)
+        THROW 53206,N'可售库存不足。',1;
+END;
+GO
+
+-- Web 角色可以维护草稿明细；成交后连直接 DML 也不能改写历史价格。
+CREATE OR ALTER TRIGGER dbo.ProtectClosedSaleLines ON dbo.SalesOrderItem AFTER INSERT,UPDATE,DELETE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF IS_MEMBER('web_clerk')=1 OR IS_MEMBER('web_manager')=1
+    BEGIN
+        IF EXISTS (SELECT 1 FROM (SELECT order_id FROM inserted UNION SELECT order_id FROM deleted) x
+            JOIN dbo.SalesOrder o ON o.order_id=x.order_id
+            WHERE o.order_type='SPOT' AND o.order_status<>'CREATED')
+            THROW 53202,N'只允许编辑现货草稿明细。',1;
+    END;
+END;
+GO

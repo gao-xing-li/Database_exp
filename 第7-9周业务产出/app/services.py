@@ -1,4 +1,5 @@
 """业务层：身份、角色、状态和事务范围；本模块不编写 SQL。"""
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from werkzeug.security import check_password_hash, generate_password_hash
 from .errors import AppError, require, integer, text
@@ -134,6 +135,19 @@ class Services:
         with self.db.connection(user["role"], autocommit=True) as repo:
             return repo.set_reorder_point(product_id, reorder)
 
+    def sales_statistics(self, user, first, last):
+        require(user, SALES)
+        if not self.db.sales_v2:
+            raise AppError("NOT_FOUND", "当前数据库未安装销售统计", 404)
+        try:
+            first_date, last_date = date.fromisoformat(first), date.fromisoformat(last)
+        except (TypeError, ValueError):
+            raise AppError("INVALID_INPUT", "请选择有效的起止日期")
+        if first_date > last_date:
+            raise AppError("INVALID_INPUT", "开始日期不能晚于结束日期")
+        with self.connection(user) as repo:
+            return repo.sales_statistics(first_date, last_date)
+
     def orders(self, user):
         require(user, SALES | {"customer"})
         with self.connection(user) as repo:
@@ -216,6 +230,9 @@ class Services:
 
     def checkout(self, user, order_id):
         require(user, SALES)
+        if self.db.sales_v2:
+            with self.db.connection(user["role"], autocommit=True) as repo:
+                return repo.checkout_v2(order_id, user["employee_id"])
         with self.connection(user) as repo:
             order = self.draft(repo, user, order_id)
             if order["member_id"]:

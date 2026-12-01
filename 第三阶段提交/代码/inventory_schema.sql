@@ -1,7 +1,7 @@
 /* 第三阶段库存增量。通过 prepare_stage3.py 装到独立样例库。 */
 SET XACT_ABORT ON;
 GO
-IF DB_NAME() <> N'AnimeGoodsStoreDB_Week6App_Stage3'
+IF DB_NAME() NOT IN (N'AnimeGoodsStoreDB_Week6App_Stage3',N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance')
     THROW 53100, N'请选择第三阶段专用测试库。', 1;
 IF OBJECT_ID(N'dbo.WebUser', N'U') IS NULL
     THROW 53100, N'请先准备 v1.0 Web 数据库结构。', 1;

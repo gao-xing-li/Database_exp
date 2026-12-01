@@ -1,7 +1,7 @@
 /* 重跑 baseline.sql 后执行。仅在本库、两个并发会话均已结束的前提下运行。 */
 SET NOCOUNT ON;
 SET IMPLICIT_TRANSACTIONS OFF;
-IF DB_NAME() <> N'AnimeGoodsStoreDB_Week6App_Stage3' OR @@TRANCOUNT <> 0
+IF DB_NAME() NOT IN (N'AnimeGoodsStoreDB_Week6App_Stage3',N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance') OR @@TRANCOUNT <> 0
     THROW 53900, N'请在第三阶段专用库的新会话中运行。', 1;
 DECLARE @p int = 90001301, @q int = 90001302, @success int = 90013101, @failure int = 90013102;
 IF NOT EXISTS (SELECT 1 FROM dbo.Inventory WHERE product_id = @p AND on_hand_qty = 10 AND reserved_qty = 0)
@@ -9,7 +9,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Inventory WHERE product_id = @p AND on_hand_qty
    OR (SELECT COUNT(*) FROM dbo.PurchaseOrder WHERE purchase_id IN (@success, @failure) AND purchase_status = 'ORDERED') <> 2
     THROW 53900, N'请先重置测试补货单与 P、Q 样例。', 1;
 
-SELECT SERVERPROPERTY('ProductVersion') AS sql_version, DB_NAME() AS database_name, is_read_committed_snapshot_on
+SELECT CONVERT(varchar(40),SERVERPROPERTY('ProductVersion')) AS sql_version, DB_NAME() AS database_name, is_read_committed_snapshot_on
 FROM sys.databases WHERE database_id = DB_ID();
 
 EXEC dbo.ReceiveRestock @success, 2;

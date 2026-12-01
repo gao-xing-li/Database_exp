@@ -1,0 +1,14 @@
+-- 每轮结束后，在原 A、B 两个专用查询窗口分别整份执行。
+IF DB_NAME() <> N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance'
+BEGIN
+    RAISERROR(N'请选择独立 A 验收库。', 16, 1);
+    RETURN;
+END;
+
+IF @@TRANCOUNT > 0
+    ROLLBACK TRANSACTION;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SET DEADLOCK_PRIORITY NORMAL;
+SET LOCK_TIMEOUT -1;
+
+SELECT @@SPID AS session_id, @@TRANCOUNT AS open_transactions;

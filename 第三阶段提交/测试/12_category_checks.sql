@@ -1,6 +1,6 @@
 /* baseline.sql 建立四种查询共用的分类样例。 */
 SET NOCOUNT ON;
-IF DB_NAME() <> N'AnimeGoodsStoreDB_Week6App_Stage3' OR @@TRANCOUNT <> 0
+IF DB_NAME() NOT IN (N'AnimeGoodsStoreDB_Week6App_Stage3',N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance') OR @@TRANCOUNT <> 0
     THROW 53900, N'请在第三阶段专用库的新会话中运行。', 1;
 DECLARE @actual TABLE (
     category_id int, parent_category_id int NULL, category_name nvarchar(50), depth int, category_path varchar(max)

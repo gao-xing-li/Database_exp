@@ -16,6 +16,13 @@ from .errors import AppError
 
 ROOT = Path(__file__).resolve().parent.parent
 INVENTORY_DB_ERRORS = {
+    53201: ("NOT_FOUND", "订单不存在", 404),
+    53202: ("BUSINESS_RULE", "仅现货草稿可以结账或取消", 409),
+    53203: ("BUSINESS_RULE", "结账员工无效", 409),
+    53204: ("BUSINESS_RULE", "会员已停用", 409),
+    53205: ("BUSINESS_RULE", "请先添加商品明细", 409),
+    53206: ("INSUFFICIENT_STOCK", "可售库存不足，订单未结账", 409),
+    53207: ("BUSINESS_RULE", "请核对商品状态、数量和成交价", 409),
     53101: ("NOT_FOUND", "商品不存在", 404),
     53102: ("INVALID_INPUT", "调整数量必须为非零整数", 400),
     53103: ("INVALID_INPUT", "请填写有效的调整原因（最多200字）", 400),
@@ -124,7 +131,7 @@ def create_app(config=None):
 
     @app.get("/")
     def index():
-        return render_template("index.html", inventory_v2=service.db.inventory_v2)
+        return render_template("index.html", inventory_v2=service.db.inventory_v2, sales_v2=service.db.sales_v2)
 
     @app.get("/api/session")
     def get_session():
@@ -147,6 +154,10 @@ def create_app(config=None):
     @app.get("/api/lookups")
     def lookups():
         return result(service.lookups(g.user))
+
+    @app.get("/api/sales/statistics")
+    def sales_statistics():
+        return result(service.sales_statistics(g.user, request.args.get("first"), request.args.get("last")))
 
     @app.get("/api/products")
     def products():

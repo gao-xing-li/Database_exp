@@ -28,7 +28,36 @@ async function api(path, method="GET", body) {
   }
   return value.data;
 }
+let salesReportRequest = 0;
+$("#sales-report-form")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const requestId = ++salesReportRequest;
+  const output = $("#sales-report-result");
+  output.textContent = "查询中…";
+  try {
+    const params = new URLSearchParams(new FormData(event.currentTarget));
+    const {summary, products} = await api("/sales/statistics?" + params);
+    if (requestId !== salesReportRequest) return;
+    const total = document.createElement("p");
+    total.textContent = `成交 ${summary.order_count} 单，售出 ${summary.sale_qty} 件，实付合计 ¥${money(summary.sale_amount)}`;
+    const rows = document.createElement("ul");
+    for (const product of products) {
+      const row = document.createElement("li");
+      row.textContent = `${product.product_name}（${product.product_id}） · ${product.sale_qty} 件 · ¥${money(product.sale_amount)}`;
+      rows.append(row);
+    }
+    output.replaceChildren(total, rows);
+  } catch (error) {
+    if (requestId === salesReportRequest) output.textContent = error.message;
+  }
+});
 function showSession() {
+  if ($("#sales-report")) {
+    salesReportRequest++;
+    $("#sales-report").hidden = !sales();
+    $("#sales-report").open = false;
+    $("#sales-report-result").textContent = "";
+  }
   $("#login-screen").hidden=!!state.user; $("#workspace").hidden=!state.user;
   if (!state.user) {
     state.products=[];state.orderProducts=[];state.orders=[];state.lookups={};state.detail=null;
@@ -163,8 +192,50 @@ async function viewOrder(id) {
   if(request!==state.detailRequest||state.user?.user_id!==user||state.tab!=="orders")return;
   state.detail=detail;
   const {order:o,items,amount}=state.detail, editable=sales()&&o.order_status==="CREATED"&&o.order_type==="SPOT";
+  const hasRegisteredPrices = o.order_type === "SPOT" &&
+    items.some(item => item.registered_unit_price != null);
+  // Display savings from the SQL prices, in cents to avoid floating-point subtraction.
+  const discountCents = item => item.registered_unit_price == null ? 0 : (
+    Math.round(Number(item.registered_unit_price) * 100) - Math.round(Number(item.unit_price) * 100)
+  ) * item.quantity;
+  const savings = hasRegisteredPrices ? items.reduce((total, item) => total + discountCents(item), 0) : 0;
+  const amountLabel = editable ? "应付" : o.order_status === "COMPLETED" ? "实收" : "金额";
+  const unitLabel = editable ? "结账单价" : o.order_status === "COMPLETED" ? "成交单价" : "单价";
+  const legacyHint = editable ? "登记标价在本单内锁定。" : "订单信息和成交价格已留存，可在此核对交易明细。";
   $("#detail-panel").hidden=false;
-  $("#detail-panel").innerHTML=`<div class="order-summary"><h2>${esc(o.order_no)} <span class="badge">${esc(names[o.order_status])}</span></h2><strong>¥ ${money(amount)}</strong></div><p class="hint">${editable?"按登记时的目录标价结账，修改数量和刷新均保留本单单价。完成后明细只读。":"订单信息和成交价格已留存，可在此核对交易明细。"}</p>${editable?`<div class="order-tools"><label>购买会员</label><select id="detail-member">${memberOptions()}</select><button data-action="save-member" data-id="${id}">修改会员</button></div>`:""}<div class="table-wrap"><table><thead><tr><th>商品</th><th>数量</th><th>单价</th><th>金额</th>${editable?"<th>操作</th>":""}</tr></thead><tbody>${items.map(i=>`<tr><td>${esc(i.product_name)}<small>${esc(i.product_code)}</small></td><td>${editable?`<input aria-label="${esc(i.product_name)}数量" class="qty-input" id="qty-${i.product_id}" type="number" min="1" max="1000000" value="${i.quantity}">`:i.quantity}</td><td>¥ ${money(i.unit_price)}</td><td>¥ ${money(i.amount)}</td>${editable?`<td><button data-action="save-item" data-id="${i.product_id}">更新数量</button> <button class="danger" data-action="delete-item" data-id="${i.product_id}">移除</button></td>`:""}</tr>`).join("")||`<tr><td colspan="5" class="empty">尚未添加商品明细。</td></tr>`}</tbody></table></div>${editable?`<div class="order-tools"><select id="item-product" aria-label="添加商品">${state.orderProducts.filter(p=>p.product_status==="ON_SALE").map(p=>option(p.product_id,`${p.product_name} · 当前标价¥${money(p.sale_price)} · 可售${p.available_qty??0}`)).join("")}</select><input id="item-qty" type="number" min="1" max="1000000" value="1" aria-label="购买数量"><button data-action="add-item">添加 / 替换数量</button></div><div class="dialog-actions"><button class="danger" data-action="delete-order" data-id="${id}">删除草稿</button><button data-action="cancel-order" data-id="${id}">取消订单</button><button class="primary" data-action="checkout" data-id="${id}">确认结账</button></div>`:""}`;
+  $("#detail-panel").innerHTML=`<div class="order-summary">
+    <h2>${esc(o.order_no)} <span class="badge">${esc(names[o.order_status])}</span></h2>
+    <div class="right">
+      <strong>${hasRegisteredPrices ? amountLabel + " " : ""}¥ ${money(amount)}</strong>
+      ${savings > 0 ? `<div class="muted small">会员优惠 ¥ ${money(savings / 100)}</div>` : ""}
+    </div>
+  </div>
+  ${hasRegisteredPrices ? "" : `<p class="hint">${legacyHint}</p>`}
+  ${editable ? `<div class="order-tools"><label for="detail-member">顾客身份</label>
+    <select id="detail-member">${memberOptions()}</select><button data-action="save-member" data-id="${id}">更新顾客身份</button></div>` : ""}
+  <div class="table-wrap"><table><thead><tr>
+    <th>商品</th><th>数量</th>${hasRegisteredPrices ? "<th>登记单价</th>" : ""}
+    <th>${hasRegisteredPrices ? unitLabel : "单价"}</th><th>金额</th>${editable ? "<th>操作</th>" : ""}
+  </tr></thead><tbody>${items.map(item => `<tr>
+    <td>${esc(item.product_name)}<small>${esc(item.product_code)}</small></td>
+    <td>${editable ? `<input aria-label="${esc(item.product_name)}数量" class="qty-input" id="qty-${item.product_id}"
+      type="number" min="1" max="1000000" value="${item.quantity}">` : item.quantity}</td>
+    ${hasRegisteredPrices ? `<td>¥ ${money(item.registered_unit_price ?? item.unit_price)}</td>` : ""}
+    <td>¥ ${money(item.unit_price)}</td><td>¥ ${money(item.amount)}</td>
+    ${editable ? `<td><button data-action="save-item" data-id="${item.product_id}">更新数量</button>
+      <button class="danger" data-action="delete-item" data-id="${item.product_id}">移除</button></td>` : ""}
+  </tr>`).join("") || `<tr><td colspan="${editable ? 5 : 4}" class="empty">尚未添加商品明细。</td></tr>`}
+  </tbody></table></div>
+  ${editable ? `<div class="order-tools">
+    <select id="item-product" aria-label="添加商品">${state.orderProducts.filter(p=>p.product_status==="ON_SALE")
+      .map(p=>option(p.product_id,`${p.product_name} · 当前标价¥${money(p.sale_price)} · 可售${p.available_qty??0}`)).join("")}</select>
+    <input id="item-qty" type="number" min="1" max="1000000" value="1" aria-label="购买数量">
+    <button data-action="add-item">添加 / 替换数量</button>
+  </div><div class="dialog-actions">
+    <button class="danger" data-action="delete-order" data-id="${id}">删除草稿</button>
+    <button data-action="cancel-order" data-id="${id}">取消订单</button>
+    <button class="primary" data-action="checkout" data-id="${id}">确认结账</button>
+  </div>` : ""}`;
   if(editable) $("#detail-member").value=o.member_id||"";
 }
 function editProduct(id) {

@@ -137,3 +137,21 @@ GRANT EXECUTE ON dbo.AdjustInventory TO web_manager, web_inventory;
 GRANT EXECUTE ON dbo.SetInventoryReorderPoint TO web_manager, web_inventory;
 GRANT EXECUTE ON dbo.SetInventoryAuditContext TO web_manager, web_clerk;
 GO
+
+CREATE OR ALTER PROCEDURE dbo.SalesStatistics @first date,@last date
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @first IS NULL OR @last IS NULL OR @first>@last THROW 53210,N'请输入有效的起止日期。',1;
+    -- 一次读取确保两个结果集使用同一批成交明细。
+    DECLARE @lines TABLE(order_id int,product_id int,product_name nvarchar(150),qty bigint,paid decimal(30,2));
+    INSERT @lines SELECT o.order_id,p.product_id,p.product_name,i.quantity,i.quantity*i.paid_unit_price
+    FROM dbo.SalesOrder o JOIN dbo.SalesOrderItem i ON i.order_id=o.order_id JOIN dbo.Product p ON p.product_id=i.product_id
+    WHERE o.order_type='SPOT' AND o.order_status='COMPLETED' AND CONVERT(date,o.order_time) BETWEEN @first AND @last;
+    SELECT COUNT_BIG(DISTINCT order_id) AS order_count,COALESCE(SUM(qty),0) AS sale_qty,COALESCE(SUM(paid),0) AS sale_amount FROM @lines;
+    SELECT product_id,product_name,SUM(qty) AS sale_qty,SUM(paid) AS sale_amount,COUNT_BIG(*) AS order_count
+    FROM @lines GROUP BY product_id,product_name ORDER BY product_id;
+END;
+GO
+GRANT EXECUTE ON dbo.SalesStatistics TO web_manager,web_clerk;
+GO

@@ -18,7 +18,7 @@ STOCK = {"product_id": 7, "on_hand_qty": 8, "reserved_qty": 3, "reorder_point": 
 def web(tmp_path, monkeypatch):
     apps = []
 
-    def make(role="inventory", *, inventory_v2=True):
+    def make(role="inventory", *, inventory_v2=True, sales_v2=False):
         db = Mock()
         db.cursor.return_value.fetchone.return_value = STOCK
         db.cursor.return_value.fetchall.return_value = [{"product_id": 7, "restock_qty": 7}]
@@ -29,7 +29,7 @@ def web(tmp_path, monkeypatch):
             "accounts": {role: {"user": "test", "password": "test"}},
             "secret_key": "local test key " * 4,
             "log_file": str(tmp_path / f"{role}-{inventory_v2}.jsonl"),
-            "inventory_v2": inventory_v2,
+            "inventory_v2": inventory_v2, "sales_v2": sales_v2,
         })
         apps.append(app)
         services = app.extensions["services"]
@@ -149,3 +149,53 @@ def test_v2_checkout_passes_sale_source_during_transition(web):
     assert statements[audit_context][1] == (2, 9)
     assert len(updates) == 2 and audit_context < updates[0]
     db.commit.assert_called_once()
+
+@pytest.mark.parametrize("role", ["clerk","manager"])
+def test_sales_checkout_calls_database_once(web, role):
+    client, db, connect, headers = web(role, sales_v2=True)
+    db.cursor.return_value.fetchone.return_value = {"order_id": 9}
+    response = client.post("/api/orders/9/checkout", headers=headers, json={"employee_id": 99})
+    assert response.status_code == 200 and response.json["data"] == {"order_id": 9}
+    assert connect.call_args.kwargs["autocommit"] is True
+    calls = db.cursor.return_value.execute.call_args_list
+    assert len(calls) == 2
+    assert calls[-1].args == ("EXEC dbo.CompleteSpotOrder @order_id=%s,@employee_id=%s", (9, 2))
+    db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(("number","status"), [(53201,404),(53202,409),(53206,409),(53207,409)])
+def test_sales_errors_reach_web(web, number, status):
+    client, db, _, headers = web("clerk", sales_v2=True)
+    db.cursor.return_value.execute.side_effect = [None, pymssql.OperationalError(number,b"sale error")]
+    response = client.post("/api/orders/9/checkout", headers=headers, json={})
+    assert response.status_code == status
+    if number == 53206:
+        assert response.json["code"] == "INSUFFICIENT_STOCK"
+
+
+@pytest.mark.parametrize("role", ["inventory","customer"])
+def test_sales_roles(web, role):
+    client, _, connect, headers = web(role, sales_v2=True)
+    assert client.post("/api/orders/9/checkout",headers=headers,json={}).status_code == 403
+    assert client.get("/api/sales/statistics?first=2026-11-01&last=2026-11-30").status_code == 403
+    connect.assert_not_called()
+
+
+def test_statistics_input_result_sets_and_empty_period(web):
+    client, db, connect, _ = web("clerk", sales_v2=True)
+    for query in ("", "?first=bad&last=2026-11-03","?first=2026-12-01&last=2026-11-01"):
+        assert client.get("/api/sales/statistics" + query).status_code == 400
+    connect.assert_not_called()
+    cursor = db.cursor.return_value
+    cursor.fetchone.return_value = {"order_count":0,"sale_qty":0,"sale_amount":0}
+    cursor.fetchall.return_value = []
+    response = client.get("/api/sales/statistics?first=2026-11-01&last=2026-11-30")
+    assert response.json["data"] == {"summary":cursor.fetchone.return_value,"products":[]}
+    assert "EXEC dbo.SalesStatistics" in cursor.execute.call_args.args[0]
+    cursor.nextset.assert_called_once()
+
+
+def test_v2_orders_read_database_prices(web):
+    client, db, _, _ = web("customer", sales_v2=True)
+    assert client.get("/api/orders").status_code == 200
+    assert "dbo.WebSaleLinePrice" in db.cursor.return_value.execute.call_args.args[0]

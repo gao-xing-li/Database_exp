@@ -2,7 +2,7 @@
    只重置下面明确保留的测试编号；销售草稿由 A 的脚本准备及重置。 */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
-IF DB_NAME() <> N'AnimeGoodsStoreDB_Week6App_Stage3' OR @@TRANCOUNT <> 0
+IF DB_NAME() NOT IN (N'AnimeGoodsStoreDB_Week6App_Stage3',N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance') OR @@TRANCOUNT <> 0
     THROW 53900, N'请在第三阶段专用库的新会话中重置基线。', 1;
 IF OBJECT_ID(N'dbo.InventoryAudit', N'U') IS NULL
     THROW 53900, N'请先安装第三阶段库存对象。', 1;

@@ -1,0 +1,18 @@
+database_name|checked_at
+-------------|----------
+AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance|2026-12-01 13:36:27.5804841 +08:00
+order_no|order_status|paid
+--------|------------|----
+W13-S-PQ|COMPLETED|42.76
+WEB0000010000|COMPLETED|23.76
+product|stock
+-------|-----
+P|7
+Q|6
+order_count|sale_qty|sale_amount
+-----------|--------|-----------
+2|5|66.52
+product_id|product_name|sale_qty|sale_amount|order_count
+----------|------------|--------|-----------|-----------
+90001301|并发样例 P|3|35.64|2
+90001302|并发样例 Q|2|30.88|2

@@ -1,7 +1,7 @@
 /* 在本库运行 baseline.sql 后运行本文件。结果集是预期与实际值的证据。 */
 SET NOCOUNT ON;
 SET IMPLICIT_TRANSACTIONS OFF;
-IF DB_NAME() <> N'AnimeGoodsStoreDB_Week6App_Stage3' OR @@TRANCOUNT <> 0
+IF DB_NAME() NOT IN (N'AnimeGoodsStoreDB_Week6App_Stage3',N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance') OR @@TRANCOUNT <> 0
     THROW 53900, N'请在第三阶段专用库的新会话中运行。', 1;
 DECLARE @p int = 90001301, @q int = 90001302;
 IF NOT EXISTS (SELECT 1 FROM dbo.Inventory WHERE product_id = @p AND on_hand_qty = 10 AND reserved_qty = 0 AND reorder_point = 12)
@@ -20,9 +20,10 @@ IF EXISTS (SELECT 1 FROM @function_cases WHERE ISNULL(expected, -1) <> ISNULL(ac
     THROW 53990, N'补货量断言失败。', 1;
 
 -- 以 Web 库存账号的数据库权限运行实际入口，核对角色授权和同所有者的调用链。
-IF USER_ID(N'course_stage3_inventory') IS NULL
+DECLARE @inventory_user sysname=IIF(DB_NAME()=N'AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance', N'course_stage3a_inventory',N'course_stage3_inventory');
+IF USER_ID(@inventory_user) IS NULL
     THROW 53900, N'找不到第三阶段 Web 库存角色用户，请完成初始化。', 1;
-EXECUTE AS USER = 'course_stage3_inventory';
+EXECUTE AS USER = @inventory_user;
 BEGIN TRY
     EXEC dbo.AdjustInventory @p, -2, N'盘点发现缺少 2 件', 2, 13;
     IF ISNULL(dbo.RestockQuantity(@p, DEFAULT), -1) <> 5

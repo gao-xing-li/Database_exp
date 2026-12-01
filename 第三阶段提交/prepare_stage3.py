@@ -1,4 +1,5 @@
 """为第10—13周建立独立 v1.0 副本并安装第三阶段对象。"""
+import argparse
 import os
 from pathlib import Path
 import sys
@@ -9,9 +10,11 @@ DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3"
 LOGIN_PREFIX = "course_stage3_"
 SCRIPTS = (
     "inventory_schema.sql",
-    "procedure.sql",
+    "sales_schema.sql",
     "function.sql",
+    "procedure.sql",
     "trigger.sql",
+    "order_transaction.sql",
     "restock_transaction.sql",
     "recursive_query.sql",
 )
@@ -21,11 +24,15 @@ from scripts import init_demo
 
 
 def main():
-    config_path = Path(os.environ.get("COURSE_CONFIG", ROOT / "config.local.json"))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--acceptance", action="store_true", help="新建独立 A 验收库及账户")
+    acceptance = parser.parse_args().acceptance
+    config_path = ROOT / "acceptance.local.json" if acceptance else Path(os.environ.get("COURSE_CONFIG", ROOT / "config.local.json"))
     init_demo.initialize(
-        DATABASE, LOGIN_PREFIX, config_path,
+        DATABASE + "_AAcceptance" if acceptance else DATABASE,
+        "course_stage3a_" if acceptance else LOGIN_PREFIX, config_path,
         extra_scripts=tuple(ROOT / "代码" / name for name in SCRIPTS),
-        config_fields={"inventory_v2": True, "log_file": str(ROOT / "结果/app.local.jsonl")},
+        config_fields={"inventory_v2": True, "sales_v2": True, "log_file": str(ROOT / "结果/app.local.jsonl")},
     )
 
 

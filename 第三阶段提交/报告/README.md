@@ -1,5 +1,13 @@
-# 第 10–13 周阶段报告草稿
+# 第 10–13 周阶段实验报告
 
-[main.tex](main.tex) 沿用仓库内的中大课程 LaTeX 封面和校名图。B 部分已记录设计、并发交接、Web 接口测试、[SQL Server 实测](../结果/sql_server_b_acceptance.txt)和 [Chrome 库存页实测](../结果/README.md#chrome-库存页实测)。销售 SQL、窗口查询、订单事务及第 13 周双会话结果随 A 的交付补齐。
+[第三阶段实验报告-修订版.pdf](第三阶段实验报告-修订版.pdf) 使用 SYSU LaTeX 课程模板，正文按周配图。第 10 周是会员优惠和销售日报，第 11 周是批量触发器，第 12 周是订单扣库对账和补货回滚，第 13 周是锁等待、1205、回滚后的库存和统一锁序。
 
-在本目录使用 XeLaTeX 编译。编译依赖上两级目录的 `report-stage2/SYSUReport.cls` 和 `report-stage2/figures/sysu.jpg`，与前一阶段共用。
+第 1 节写明郑立峰负责 A 部分、李维政负责 B 部分。第 2–6 节说明结账存价、库存流水、补货事务和统一锁序的设计原因。
+
+现场验收先打开[第三阶段联合验收速查.pdf](第三阶段联合验收速查.pdf)，按一页上的订单、日报和库存流水逐项核对。
+
+[main.tex](main.tex) 引用仓库内的 `report-stage2/SYSUReport.cls`、`report-stage2/figures/sysu.jpg` 和 `第三阶段提交/结果` 中的实测原图。三张新增 SSMS 图在报告中放大结果区，原图可从[按周结果记录](../结果/README.md)打开。
+
+有 XeLaTeX 的环境可在本目录运行两次 `xelatex main.tex` 生成 PDF。报告使用 Windows 上的宋体、黑体、Times New Roman 和 Consolas。
+
+[第 10–13 周 SQL 实测取证附录](../结果/第10-13周SQL实测取证附录.pdf) 可和正式报告一起展示，附有程序对象、事务回滚和并发实测的原始输出行号。

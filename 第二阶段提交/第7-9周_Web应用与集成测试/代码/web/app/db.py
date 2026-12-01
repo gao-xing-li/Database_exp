@@ -7,6 +7,7 @@ from .repository import Repository
 class Database:
     def __init__(self, config):
         self.config = config
+        self.sales_v2 = config.get("sales_v2", False)
         self.inventory_v2 = config.get("inventory_v2", False)
 
     def transaction(self, role, member_id=None):
@@ -30,7 +31,7 @@ class Database:
             if role == "customer":
                 cursor.execute("EXEC sys.sp_set_session_context @key=N'member_id', "
                                "@value=%s, @read_only=1", (member_id,))
-            yield Repository(cursor)
+            yield Repository(cursor, sales_v2=self.sales_v2)
             if not autocommit:
                 connection.commit()
         except BaseException:
