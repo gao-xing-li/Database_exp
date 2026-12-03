@@ -60,6 +60,11 @@ IF EXISTS(SELECT 1 FROM dbo.InventoryAudit WHERE source_id=90013202 AND business
  OR NOT EXISTS(SELECT 1 FROM dbo.Inventory WHERE product_id=90001301 AND on_hand_qty=10)
  OR NOT EXISTS(SELECT 1 FROM dbo.Inventory WHERE product_id=90001302 AND on_hand_qty=8)
  OR SESSION_CONTEXT(N'inventory_audit') IS NOT NULL THROW 53920,N'失败回滚不完整。',1;
+-- 旧经营视图包含历史成交和预售，只比较本单带来的增量。
+DECLARE @before_member decimal(38,2), @before_p decimal(38,2), @before_q decimal(38,2);
+SELECT @before_member=total_consumption FROM dbo.vw_MemberConsumptionSummary WHERE member_id=1;
+SELECT @before_p=total_sales_amount FROM dbo.vw_ProductSalesSummary WHERE product_id=90001301;
+SELECT @before_q=total_sales_amount FROM dbo.vw_ProductSalesSummary WHERE product_id=90001302;
 EXECUTE AS USER='course_stage3a_clerk';
 BEGIN TRY
  IF HAS_PERMS_BY_NAME('dbo.SalesOrder','OBJECT','UPDATE','order_status','COLUMN')<>0
@@ -83,6 +88,16 @@ IF (SELECT SUM(quantity*paid_unit_price) FROM dbo.SalesOrderItem WHERE order_id=
  OR NOT EXISTS(SELECT 1 FROM dbo.Inventory WHERE product_id=90001301 AND on_hand_qty=8)
  OR NOT EXISTS(SELECT 1 FROM dbo.Inventory WHERE product_id=90001302 AND on_hand_qty=7)
  THROW 53920,N'成交价、库存或流水不符。',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.vw_OrderDetail WHERE order_id=90013202 AND product_id=90001301
+              AND unit_price=11.88 AND item_amount=23.76)
+ OR NOT EXISTS(SELECT 1 FROM dbo.vw_OrderDetail WHERE order_id=90013202 AND product_id=90001302
+               AND unit_price=19.00 AND item_amount=19.00)
+ OR NOT EXISTS(SELECT 1 FROM dbo.vw_MemberConsumptionSummary WHERE member_id=1 AND total_consumption-@before_member=42.76)
+ OR NOT EXISTS(SELECT 1 FROM dbo.vw_ProductSalesSummary WHERE product_id=90001301 AND total_sales_amount-@before_p=23.76)
+ OR NOT EXISTS(SELECT 1 FROM dbo.vw_ProductSalesSummary WHERE product_id=90001302 AND total_sales_amount-@before_q=19.00)
+ THROW 53920,N'经营视图的销售或消费金额与订单成交额不一致。',1;
+SELECT 'PASS' AS legacy_view_check, order_id, product_id, unit_price, item_amount
+FROM dbo.vw_OrderDetail WHERE order_id=90013202 ORDER BY product_id;
 DECLARE @today date=CONVERT(date,SYSDATETIME());
 IF NOT EXISTS(SELECT 1 FROM dbo.ProductSales(@today,@today) WHERE product_id=90001301 AND sale_qty=2 AND sale_amount=23.76 AND order_count=1)
  OR NOT EXISTS(SELECT 1 FROM dbo.ProductSales(@today,@today) WHERE product_id=90001302 AND sale_qty=1 AND sale_amount=19 AND order_count=1)

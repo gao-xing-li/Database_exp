@@ -11,6 +11,7 @@ LOGIN_PREFIX = "course_stage3_"
 SCRIPTS = (
     "inventory_schema.sql",
     "sales_schema.sql",
+    "sales_views.sql",
     "function.sql",
     "procedure.sql",
     "trigger.sql",
