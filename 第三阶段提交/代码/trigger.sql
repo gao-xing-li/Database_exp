@@ -17,7 +17,7 @@ BEGIN
                @employee_id = TRY_CONVERT(int, JSON_VALUE(@payload, '$.employee_id')),
                @source_id = TRY_CONVERT(bigint, JSON_VALUE(@payload, '$.source_id')),
                @reason = JSON_VALUE(@payload, '$.reason');
-        IF @business_type IS NULL OR @business_type NOT IN ('SALE', 'RESTOCK', 'ADJUSTMENT')
+        IF @business_type IS NULL OR @business_type NOT IN ('SALE', 'RESTOCK', 'ADJUSTMENT','PRESALE_RECEIVE','PRESALE_PICKUP','PRESALE_RELEASE','PRESALE_ALLOC')
             THROW 53107, N'库存流水业务类型无效。', 1;
     END;
 

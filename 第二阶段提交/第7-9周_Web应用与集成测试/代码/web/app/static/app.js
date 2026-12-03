@@ -12,6 +12,8 @@ const roleViews = {
   inventory:{tabs:["inventory"],home:"inventory",products:"商品目录",orders:"销售订单"},
   customer:{tabs:["products","orders"],home:"products",products:"商品目录",orders:"我的订单"}
 };
+for (const view of Object.values(roleViews)) view.tabs.push("presales");
+for (const role of ["manager","clerk","inventory"]) roleViews[role].tabs.push("store");
 const names = {ON_SALE:"在售",PENDING:"待上架",STOPPED:"停售",CREATED:"草稿",COMPLETED:"已完成",CANCELLED:"已取消"};
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money = value => Number(value || 0).toFixed(2);
@@ -20,7 +22,7 @@ const policy = () => roleViews[state.user.role];
 let noticeTimer;
 function notice(message, error=false) {clearTimeout(noticeTimer); $("#notice").textContent=message; $("#notice").classList.toggle("error",error); $("#notice").hidden=false; noticeTimer=setTimeout(()=>$("#notice").hidden=true,error?12000:4000);}
 async function api(path, method="GET", body) {
-  const response=await fetch("/api"+path,{method,headers:{"Content-Type":"application/json","X-CSRF-Token":state.csrf},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const response=await fetch(document.body.dataset.apiRoot+path,{method,headers:{"Content-Type":"application/json","X-CSRF-Token":state.csrf},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const value=await response.json();
   if (!response.ok) {
     if (value.code==="AUTH_REQUIRED") {state.user=null; showSession();}
@@ -39,7 +41,7 @@ $("#sales-report-form")?.addEventListener("submit", async event => {
     const {summary, products} = await api("/sales/statistics?" + params);
     if (requestId !== salesReportRequest) return;
     const total = document.createElement("p");
-    total.textContent = `成交 ${summary.order_count} 单，售出 ${summary.sale_qty} 件，实付合计 ¥${money(summary.sale_amount)}`;
+    total.textContent = `成交 ${summary.order_count} 单，售出 ${summary.sale_qty} 件，成交总额（含预售已交订金）¥${money(summary.sale_amount)}`;
     const rows = document.createElement("ul");
     for (const product of products) {
       const row = document.createElement("li");
@@ -60,6 +62,7 @@ function showSession() {
   }
   $("#login-screen").hidden=!!state.user; $("#workspace").hidden=!state.user;
   if (!state.user) {
+    $("#catalog-offers").replaceChildren();$("#presale-content").replaceChildren();$("#store-content").replaceChildren();
     state.products=[];state.orderProducts=[];state.orders=[];state.lookups={};state.detail=null;
     state.searches={products:"",inventory:""};state.productRequest++;state.orderRequest++;state.pickerRequest++;state.detailRequest++;
     $("#search").value="";$("#product-rows").innerHTML="";$("#order-rows").innerHTML="";$("#detail-panel").innerHTML="";
@@ -67,12 +70,11 @@ function showSession() {
     return;
   }
   $("#user-label").textContent=`${state.user.username} · ${roles[state.user.role]}`;
-  const view=policy(), labels={products:view.products,inventory:"库存管理",orders:view.orders};
+  const view=policy(), labels={store:"门店业务",presales:state.user.role==="customer"?"我的预购":"预购",products:view.products,inventory:"库存管理",orders:view.orders};
   document.querySelectorAll("nav [data-tab]").forEach(button=>{
     const index=view.tabs.indexOf(button.dataset.tab);
     button.hidden=index<0;
-    button.firstChild.textContent=labels[button.dataset.tab]+" ";
-    button.querySelector("span").textContent=index<0?"":String(index+1).padStart(2,"0");
+    button.textContent=labels[button.dataset.tab];
   });
   $("#add-product").hidden=state.user.role!=="manager"||state.tab!=="products";
   $("#new-order").hidden=!sales();
@@ -111,15 +113,16 @@ function renderMetrics(loading=false) {
   ["products","stock","low"].forEach((key,index)=>{
     $("#metric-"+key+"-label").textContent=values[index][0];
     $("#metric-"+key).textContent=loading?"—":values[index][1];
-    $("#metric-"+key+"-hint").textContent=values[index][2];
   });
 }
 async function loadProducts() {
   const request=++state.productRequest,user=state.user.user_id,tab=state.tab,term=$("#search").value;
   state.searches[tab]=term;
+  const offers = tab==="products" && state.user.role==="customer" ? loadCatalogOffers(term,request,user) : Promise.resolve();
   const products=await api("/products?q="+encodeURIComponent(term));
   if(request!==state.productRequest||state.user?.user_id!==user||state.tab!==tab)return;
-  state.products=products;renderProducts();
+  state.products=state.user.role==="customer" ? products.filter(p=>p.product_status==="ON_SALE" && Number(p.available_qty)>0) : products;
+  renderProducts();await offers;
 }
 async function loadOrderProducts() {
   const request=++state.pickerRequest,user=state.user.user_id;
@@ -134,7 +137,6 @@ function renderProducts(loading=false) {
     :manager?["商品","类别 / IP","售价","上架状态","操作"]
     :customer?["商品","类别 / IP","售价","可售库存"]:["商品","类别 / IP","售价","可售库存","上架状态"];
   $("#product-headings").innerHTML=`<tr>${headings.map((label,i)=>`<th${i===headings.length-1&&["操作"].includes(label)?' class="right"':""}>${label}</th>`).join("")}</tr>`;
-  $("#product-foot").textContent=inventoryView?"可售库存 = 实际库存 − 预留库存":manager?"维护商品资料、售价与上架状态，库存数量在库存管理中处理。":customer?`当前显示${state.products.length}件在售商品，最多展示200件。`:"查看售价与可售库存，结账在销售订单中完成。";
   renderMetrics(loading);
   if(loading){$("#product-rows").innerHTML=`<tr><td colspan="${headings.length}" class="empty">正在加载商品…</td></tr>`;return;}
   $("#product-rows").innerHTML=state.products.map(p=>{
@@ -150,22 +152,23 @@ function renderProducts(loading=false) {
     const info=`${product}<td>${esc(p.category_name)}<small>${esc(p.ip_name||"未指定 IP")}${p.character_name?" · "+esc(p.character_name):""}</small></td><td>¥ ${money(p.sale_price)}</td>`;
     if(manager)return `<tr>${info}${status}<td><div class="actions"><button data-action="edit-product" data-id="${p.product_id}">编辑</button><button class="danger" data-action="delete-product" data-id="${p.product_id}">删除</button></div></td></tr>`;
     return `<tr>${info}<td>${p.available_qty===null?"暂无库存":esc(p.available_qty)}</td>${customer?"":status}</tr>`;
-  }).join("")||`<tr><td colspan="${headings.length}" class="empty">没有找到商品，试试其他关键词。</td></tr>`;
+  }).join("")||`<tr><td colspan="${headings.length}" class="empty">${customer?"暂无符合条件的现货":"没有找到商品，试试其他关键词。"}</td></tr>`;
 }
 async function switchTab(tab) {
   if(!state.user)return;
   const view=policy();if(!view.tabs.includes(tab))tab=view.home;
   if(["products","inventory"].includes(state.tab))state.searches[state.tab]=$("#search").value;
   state.tab=tab;state.detail=null;state.detailRequest++;
-  if(tab!=="orders")$("#search").value=state.searches[tab];
+  if(["products","inventory"].includes(tab))$("#search").value=state.searches[tab];
   $("#add-product").hidden=state.user.role!=="manager"||tab!=="products";
   document.querySelectorAll("[data-tab]").forEach(el=>el.classList.toggle("active",el.dataset.tab===tab));
-  const title={products:view.products,inventory:"库存管理",orders:view.orders}[tab];
+  const title={store:"门店业务",presales:state.user.role==="customer"?"我的预购":"预购",products:view.products,inventory:"库存管理",orders:view.orders}[tab];
   $("#page-title").textContent=title;$("#breadcrumb").textContent=title;
-  $("#page-description").textContent=tab==="inventory"?"查询库存，登记入库与盘点调整。":tab==="orders"?(state.user.role==="customer"?"查看本人的订单状态与成交明细。":"创建草稿、维护明细并完成现货结账。"):state.user.role==="manager"?"维护商品资料、售价与上架状态。":"浏览商品，查看价格与可售数量。";
-  $("#product-panel").hidden=tab==="orders";$("#order-panel").hidden=tab!=="orders";
-  $("#inventory-note").hidden=tab!=="inventory";$("#detail-panel").hidden=true;
-  if(tab==="orders")await Promise.all([loadOrders(),sales()?loadOrderProducts():Promise.resolve()]);
+  $("#presale-panel").hidden=tab!=="presales";$("#store-panel").hidden=tab!=="store";$("#product-panel").hidden=["orders","presales","store"].includes(tab);$("#order-panel").hidden=tab!=="orders";
+  $("#catalog-presales").hidden=tab!=="products"||state.user.role!=="customer";$("#detail-panel").hidden=true;
+  if(tab==="store") { $("#page-metrics").hidden=true; await loadStore(); }
+  else if(tab==="presales") { $("#page-metrics").hidden=true; await loadPresales(); }
+  else if(tab==="orders")await Promise.all([loadOrders(),sales()?loadOrderProducts():Promise.resolve()]);
   else{renderProducts(true);await loadProducts();}
 }
 async function loadOrders() {
@@ -201,7 +204,6 @@ async function viewOrder(id) {
   const savings = hasRegisteredPrices ? items.reduce((total, item) => total + discountCents(item), 0) : 0;
   const amountLabel = editable ? "应付" : o.order_status === "COMPLETED" ? "实收" : "金额";
   const unitLabel = editable ? "结账单价" : o.order_status === "COMPLETED" ? "成交单价" : "单价";
-  const legacyHint = editable ? "登记标价在本单内锁定。" : "订单信息和成交价格已留存，可在此核对交易明细。";
   $("#detail-panel").hidden=false;
   $("#detail-panel").innerHTML=`<div class="order-summary">
     <h2>${esc(o.order_no)} <span class="badge">${esc(names[o.order_status])}</span></h2>
@@ -210,7 +212,6 @@ async function viewOrder(id) {
       ${savings > 0 ? `<div class="muted small">会员优惠 ¥ ${money(savings / 100)}</div>` : ""}
     </div>
   </div>
-  ${hasRegisteredPrices ? "" : `<p class="hint">${legacyHint}</p>`}
   ${editable ? `<div class="order-tools"><label for="detail-member">顾客身份</label>
     <select id="detail-member">${memberOptions()}</select><button data-action="save-member" data-id="${id}">更新顾客身份</button></div>` : ""}
   <div class="table-wrap"><table><thead><tr>
@@ -289,4 +290,4 @@ $("#inventory-form").addEventListener("submit",guarded(async event=>{
 }));
 $("#new-order-form").addEventListener("submit",guarded(async()=>{const data=Object.fromEntries(new FormData($("#new-order-form"))),result=await api("/orders","POST",data);$("#new-order-dialog").close();await viewOrder(result.order_id);await loadOrders();notice("草稿已创建，请添加商品");}));
 async function initialize(){if(!state.user){showSession();return;}state.lookups=await api("/lookups");fillLookups();await switchTab(policy().home);showSession();}
-(async()=>{try{const value=await api("/session");state.user=value.user;state.csrf=value.csrf_token;await initialize();}catch(error){notice(error.message,true);}})();
+document.addEventListener("DOMContentLoaded",async()=>{try{const value=await api("/session");state.user=value.user;state.csrf=value.csrf_token;await initialize();}catch(error){notice(error.message,true);}});

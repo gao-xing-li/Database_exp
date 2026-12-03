@@ -16,6 +16,24 @@ from .errors import AppError
 
 ROOT = Path(__file__).resolve().parent.parent
 INVENTORY_DB_ERRORS = {
+    53401: ("BUSINESS_RULE","请核对资料、账号与员工职责",409),
+    53402: ("BUSINESS_RULE","补货申请或采购单已处理，或填写的资料无效",409),
+    53112: ("BUSINESS_RULE","补货单已经入库",409),
+    53301: ("INVALID_INPUT", "请核对活动起止时间、提货期限、预售价与订金", 400),
+    53302: ("BUSINESS_RULE", "商品不存在或已停售", 409),
+    53303: ("FORBIDDEN", "请使用有效的会员身份预订", 403),
+    53304: ("BUSINESS_RULE", "当前不在预订时间内", 409),
+    53305: ("INVALID_INPUT", "请核对数量、订金和本次预订编号", 400),
+    53306: ("INSUFFICIENT_STOCK", "当前库存不足以完成本次预留或提货", 409),
+    53307: ("BUSINESS_RULE", "仅能为已截止且尚未采购的活动下单", 409),
+    53308: ("INVALID_INPUT", "请核对供应商、额外备货量与采购单价", 400),
+    53309: ("BUSINESS_RULE", "请按待验收采购单核对整批实收数量", 409),
+    53310: ("INVALID_INPUT", "提货期限须晚于到货时间，且不能早于活动公布的期限", 400),
+    53311: ("BUSINESS_RULE", "预订不存在或已处理", 409),
+    53315: ("BUSINESS_RULE", "商品已有可售现货，请直接到店购买", 409),
+    53314: ("BUSINESS_RULE", "预订按有效需求统一采购", 409),
+    53313: ("FORBIDDEN", "经办员工已停用或职责不符", 403),
+    53312: ("BUSINESS_RULE", "仅能在到货后、提货期限内提货", 409),
     53201: ("NOT_FOUND", "订单不存在", 404),
     53202: ("BUSINESS_RULE", "仅现货草稿可以结账或取消", 409),
     53203: ("BUSINESS_RULE", "结账员工无效", 409),
@@ -118,6 +136,8 @@ def create_app(config=None):
             return result(code="CONSTRAINT_CONFLICT", message="数据冲突，请检查编号、关联资料或历史记录", status=409)
         if isinstance(error, pymssql.Error):
             number = error.args[0] if error.args else None
+            if number in (208,2812) and request.endpoint in {"desk","create_activity","reserve","purchase","receive","cancel_reservation","pickup","store_desk","store_action"}:
+                return result(code="MIGRATION_REQUIRED", message="当前库尚未安装预购增量，请运行预购升级脚本", status=503)
             if number in (1205, 1222):
                 return result(code="TRANSACTION_FAILED", message="操作发生冲突，请刷新后重试", status=409)
             return result(code="DATABASE_UNAVAILABLE", message="系统暂时无法完成操作，请稍后重试", status=503)
@@ -209,4 +229,10 @@ def create_app(config=None):
     def cancel(order_id):
         return result(service.cancel_order(g.user, order_id))
 
+    from .presales import register_presales
+    register_presales(app, service, data, result)
+    from .store import register_store
+    register_store(app, service, data, result)
+    from .windows import install_windows
+    install_windows(app)
     return app

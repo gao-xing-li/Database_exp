@@ -24,10 +24,12 @@ class Database:
         )
         try:
             cursor = connection.cursor()
+            expiry = (" IF OBJECT_ID('dbo.WebExpirePresales','P') IS NOT NULL EXEC dbo.WebExpirePresales"
+                      if role != "auth" else "")
             cursor.execute("SET XACT_ABORT ON; SET ANSI_NULLS ON; SET ANSI_PADDING ON; "
                            "SET ANSI_WARNINGS ON; SET ARITHABORT ON; "
                            "SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; "
-                           "SET NUMERIC_ROUNDABORT OFF;")
+                           "SET NUMERIC_ROUNDABORT OFF;" + expiry)
             if role == "customer":
                 cursor.execute("EXEC sys.sp_set_session_context @key=N'member_id', "
                                "@value=%s, @read_only=1", (member_id,))

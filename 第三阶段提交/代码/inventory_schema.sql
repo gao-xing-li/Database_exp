@@ -36,6 +36,17 @@ BEGIN
     CREATE INDEX IX_InventoryAudit_Source
         ON dbo.InventoryAudit(business_type, source_id, product_id);
 END;
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID('dbo.InventoryAudit')
+           AND name='CK_InventoryAudit_Source' AND CHARINDEX('PRESALE_ALLOC',definition)=0)
+BEGIN
+    ALTER TABLE dbo.InventoryAudit DROP CONSTRAINT CK_InventoryAudit_Source;
+    ALTER TABLE dbo.InventoryAudit WITH CHECK ADD CONSTRAINT CK_InventoryAudit_Source CHECK (
+        (business_type='DIRECT' AND source_id IS NULL AND employee_id IS NULL AND reason IS NULL)
+        OR (source_id IS NOT NULL AND source_id>0 AND (
+            (business_type='PRESALE_RELEASE' AND employee_id IS NULL AND reason IS NULL)
+            OR (business_type IN ('SALE','RESTOCK','PRESALE_RECEIVE','PRESALE_PICKUP','PRESALE_ALLOC') AND employee_id IS NOT NULL AND reason IS NULL)
+            OR (business_type='ADJUSTMENT' AND employee_id IS NOT NULL AND reason IS NOT NULL))));
+END;
 IF OBJECT_ID(N'dbo.InventoryAdjustmentSeq', N'SO') IS NULL
     CREATE SEQUENCE dbo.InventoryAdjustmentSeq AS bigint START WITH 1 INCREMENT BY 1;
 GO

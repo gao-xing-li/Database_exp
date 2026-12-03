@@ -29,10 +29,10 @@ GO
 CREATE OR ALTER FUNCTION dbo.ProductSales(@first date,@last date)
 RETURNS TABLE AS RETURN
     SELECT p.product_id,p.product_name,SUM(CONVERT(bigint,i.quantity)) AS sale_qty,
-           SUM(i.quantity*i.paid_unit_price) AS sale_amount,COUNT_BIG(*) AS order_count
+           SUM(i.quantity*COALESCE(i.paid_unit_price,i.unit_price)) AS sale_amount,COUNT_BIG(*) AS order_count
     FROM dbo.SalesOrder o JOIN dbo.SalesOrderItem i ON i.order_id=o.order_id
     JOIN dbo.Product p ON p.product_id=i.product_id
-    WHERE o.order_type='SPOT' AND o.order_status='COMPLETED' AND CONVERT(date,o.order_time) BETWEEN @first AND @last
+    WHERE o.order_status='COMPLETED' AND CONVERT(date,o.order_time) BETWEEN @first AND @last
     GROUP BY p.product_id,p.product_name;
 GO
 GRANT SELECT ON dbo.SaleQuote TO web_manager,web_clerk,web_customer;

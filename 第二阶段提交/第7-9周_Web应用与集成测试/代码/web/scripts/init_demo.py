@@ -113,6 +113,8 @@ def initialize(database, login_prefix, config_path, *, extra_scripts=(), config_
             c.execute(f"SELECT COALESCE(MAX({column}),0)+1 AS next_id FROM dbo.{table}")
             start = max(fetch_dict(c)["next_id"], 10000)
             c.execute(f"CREATE SEQUENCE dbo.{sequence} AS int START WITH {start} INCREMENT BY 1")
+        execute_script(connection, (ROOT / "sql/02_presale.sql").read_text(encoding="utf-8-sig"))
+        execute_script(connection, (ROOT / "sql/03_store.sql").read_text(encoding="utf-8-sig"))
         accounts = {}
         for role in roles:
             username = login_prefix + role
