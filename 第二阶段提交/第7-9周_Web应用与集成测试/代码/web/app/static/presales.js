@@ -58,7 +58,7 @@ function reservationRow(r, activity, role) {
   return `<tr><td>${esc(r.product_name)}<div>预订号 ${esc(r.reservation_no)}</div>${role==="customer"?"":`<div>会员 #${esc(r.member_id)}</div>`}</td>
     <td>${esc(r.quantity)} 件<div>已交订金 ¥${money(r.deposit_paid)}</div><div>${payment}</div></td>
     <td>${esc(progress)}${active&&activity?.status==="ARRIVED"?`<div>提货期限 ${presaleTime(activity.pickup_deadline)}</div>`:""}
-    ${r.order_no?`<div>销售单 ${esc(r.order_no)}</div>`:""}${action}</td></tr>`;
+    ${r.order_id?`<button type="button" data-action="open-pickup-order" data-id="${esc(r.order_id)}">查看销售单 ${esc(r.order_no)}</button>`:esc(r.order_no||"")}${action}</td></tr>`;
 }
 async function loadCatalogOffers(term,request,user) {
   const output=$("#catalog-offers");

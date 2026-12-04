@@ -1,83 +1,23 @@
 """真实 Flask 页面与 SQL Server 临时对象联测。测试身份仅在随机密钥的回环服务内有效。"""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
-import re
-import secrets
 import sys
 import tempfile
 from threading import Thread
-from uuid import uuid4
 
-import pymssql
 from werkzeug.serving import make_server
-from flask import abort, request
 
-from verify_presale_session import APP, STAGE, setup
-from app import create_app
-from app.repository import Repository
+from verify_presale_session import STAGE
 
 
-def connect(config,role):
-    a=config["accounts"][role]
-    return pymssql.connect(server=config["server"],port=str(config["port"]),database=config["database"],
-                           user=a["user"],password=a["password"],autocommit=True,charset="UTF-8",as_dict=True)
+sys.path.insert(0, str(STAGE))
+from isolated_store import isolated_store
 
 
 def verify(config, out, work, interactive=False):
-    prefix="##PS"+uuid4().hex[:12]+"_"
-    config=dict(config,secret_key=secrets.token_hex(32),log_file=str(work/"requests.jsonl"),inventory_v2=False)
-    app=create_app(config)
-    service=app.extensions["services"]
-    from werkzeug.security import generate_password_hash
-    password=secrets.token_urlsafe(12)
-
-    with connect(config,"manager") as owner:
-        setup(owner,prefix)
-        c=owner.cursor()
-        c.execute(f"INSERT {prefix}ProductCategory(category_id,category_name) VALUES(1,N'立牌')")
-        # 临时过程属于 tempdb，在调用库计算 Web 角色后写入此隔离会话。
-        # 权限分支仍由真实受限 SQL 登录决定。
-        source=(APP/"sql/02_presale.sql").read_text(encoding="utf-8")
-        desk="ALTER PROCEDURE dbo.WebPresaleDesk"+source.split("CREATE OR ALTER PROCEDURE dbo.WebPresaleDesk",1)[1].split("\nGO",1)[0]
-        desk=re.sub(r"IS_MEMBER\('web_(\w+)'\)",r"TRY_CONVERT(int,SESSION_CONTEXT(N'test_\1'))",desk)
-        c.execute(desk.replace("dbo.",prefix))
-        hashed=generate_password_hash(password)
-        for name,role,emp,member in (("manager","manager",3,None),("inventory","inventory",2,None),("clerk","clerk",1,None),
-                                      ("customer1","customer",None,1),("customer2","customer",None,2)):
-            c.execute(f"INSERT {prefix}WebUser(username,password_hash,role,employee_id,member_id) VALUES(%s,%s,%s,%s,%s)",
-                      (name,hashed,role,emp,member))
-        store=(APP/"sql/03_store.sql").read_text(encoding="utf-8")
-        lines=store.split("VIEW dbo.WebRestockLines AS",1)[1].split(";\nGO",1)[0]
-        class LocalRepository(Repository):
-            def one(self,sql,params=()):
-                return super().one(sql.replace("dbo.",prefix),params)
-
-            def all(self,sql,params=()):
-                sql=sql.replace("dbo.WebRestockLines","("+lines+") AS receipt")
-                return super().all(sql.replace("dbo.",prefix),params)
-
-        @contextmanager
-        def local_connection(role,member_id=None,*,autocommit=False):
-            with connect(config,role) as db:
-                cur=db.cursor()
-                cur.execute("SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF")
-                cur.execute("EXEC sys.sp_set_session_context N'member_id',%s",(member_id,))
-                for check in ("customer","inventory","manager"):
-                    cur.execute(f"DECLARE @i int=IS_MEMBER('web_{check}'); EXEC sys.sp_set_session_context N'test_{check}',@i")
-                if role!="auth":
-                    cur.execute(f"EXEC {prefix}WebExpirePresales")
-                yield LocalRepository(cur)
-        service.db.connection=local_connection
-
-        @app.before_request
-        def limit_test_requests():
-            if request.method!="GET" and request.endpoint not in {
-                "create_activity","reserve","cancel_reservation","purchase","receive","pickup","login","logout","store_action"}:
-                abort(403)
-
+    with isolated_store(config, work, catalog=interactive) as (app, prefix, c, password, local_connection):
         server=make_server("127.0.0.1",0,app,threaded=True)
         thread=Thread(target=server.serve_forever,daemon=True)
         thread.start()
@@ -153,7 +93,7 @@ def verify(config, out, work, interactive=False):
                 expect(page.locator("#presale-content")).to_contain_text("PS-DEMO")
                 open_as("customer1")
                 expect(page.locator('[data-tab="presales"]')).to_have_text("我的预购")
-                expect(form("/presales/1/reservations")).to_have_count(0)
+                expect(page.locator('#presale-content form[data-presale-path="/presales/1/reservations"]')).to_have_count(0)
                 page.locator('[data-tab="products"]').click()
                 f=form("/presales/1/reservations")
                 f.locator("[name=quantity]").fill("3")
@@ -226,6 +166,38 @@ def verify(config, out, work, interactive=False):
                 page.locator('#sales-report-form button').click()
                 expect(page.locator("#sales-report-result")).to_contain_text("240.00")
                 page.locator("#sales-report").screenshot(path=str(out/"预购05-成交日报.png"))
+                # 预订记录跳到原销售单详情；原收银入口销售同一款商品的剩余现货。
+                page.locator('[data-tab="presales"]').click()
+                page.get_by_role("button", name="查看销售单 PICK1").click()
+                expect(page.locator("#detail-panel")).to_contain_text("240.00")
+                clerk = clients["clerk"]
+                draft = clerk.post("/api/orders", json={}, headers=headers)
+                assert draft.status_code == 201, draft.json
+                order_id = draft.json["data"]["order_id"]
+                item_url = f"/api/orders/{order_id}/items/1"
+                checkout_url = f"/api/orders/{order_id}/checkout"
+                assert clerk.put(item_url, json={"quantity":3,"expected_unit_price":"100.00"}, headers=headers).status_code == 200
+                assert clerk.post(checkout_url, json={}, headers=headers).status_code == 409
+                assert clerk.put(item_url, json={"quantity":2}, headers=headers).status_code == 200
+                sale = clerk.post(checkout_url, json={}, headers=headers)
+                assert sale.status_code == 200, sale.json
+                detail_url = f"/api/orders/{order_id}"
+                before = clerk.get(detail_url).json["data"]
+                assert before["order"]["member_id"] is None and before["amount"] == "200.00"
+                late_member = clerk.patch(detail_url, json={"member_id":1}, headers=headers)
+                assert late_member.status_code == 409, late_member.json
+                assert clerk.get(detail_url).json["data"] == before
+                detail_button = page.locator(f'#order-rows [data-action="view-order"][data-id="{order_id}"]')
+                page.locator('[data-tab="orders"]').click()
+                detail_button.click()
+                expect(page.locator("#detail-panel")).to_contain_text("200.00")
+                expect(page.locator('#detail-panel [data-action="save-member"]')).to_have_count(0)
+                print("通过 散客结账后补报会员返回409，订单归属、明细及实收200元保持一致")
+                report = clerk.get(f"/api/sales/statistics?first={today}&last={today}").json["data"]["summary"]
+                assert (report["order_count"], report["sale_qty"], report["sale_amount"]) == (2,5,"440.00"), report
+                c.execute(f"SELECT on_hand_qty,reserved_qty FROM {prefix}Inventory")
+                assert tuple(c.fetchone().values()) == (0,0)
+                print("通过 提货单跳到原订单详情；余货2件、买3件拒绝、卖2件成功；合并日报2单5件440元")
                 # 普通补货也以店员实际登录身份逐步处理。
                 def submit(name, op, body, expected=200):
                     response=clients[name].post("/api/store/"+op,headers=headers,json=body)
@@ -250,7 +222,7 @@ def verify(config, out, work, interactive=False):
                 submit("inventory","receive",dict(id=po))
                 submit("inventory","receive",dict(id=po),409)
                 c.execute(f"SELECT on_hand_qty,reserved_qty FROM {prefix}Inventory")
-                assert tuple(c.fetchone().values())==(7,0)
+                assert tuple(c.fetchone().values())==(5,0)
                 print("通过 会员登记与登录、店员资料与权限、供应商维护；库存员建议4件、店长采购5件、整单收货一次")
                 assert not errors,errors
                 print("通过 Chrome 网页发布、会员预订与隔离、采购、到货；双连接争提货返回200/409；日报1单3件240元")

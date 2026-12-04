@@ -37,6 +37,20 @@ BEGIN
 END;
 GO
 
+-- 结账后锁定订单归属；散客的 member_id 为 NULL。
+CREATE OR ALTER TRIGGER dbo.ProtectCompletedOrderMember ON dbo.SalesOrder AFTER UPDATE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF UPDATE(member_id) AND EXISTS (
+        SELECT 1 FROM deleted d JOIN inserted i ON i.order_id=d.order_id
+        WHERE d.order_status='COMPLETED'
+          AND (i.member_id<>d.member_id OR (i.member_id IS NULL AND d.member_id IS NOT NULL)
+               OR (i.member_id IS NOT NULL AND d.member_id IS NULL))
+    )
+        THROW 53211,N'订单已成交，无法更改顾客身份。',1;
+END;
+GO
+
 -- 订单状态变更时，对本条语句中的全部现货订单进行集合检查。
 CREATE OR ALTER TRIGGER dbo.CheckSpotCompletion ON dbo.SalesOrder AFTER INSERT,UPDATE AS
 BEGIN

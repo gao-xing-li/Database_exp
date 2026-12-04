@@ -271,7 +271,7 @@ BEGIN
     OUTER APPLY(SELECT COALESCE(SUM(CONVERT(bigint,r.quantity)),0) qty FROM dbo.PresaleReservation r
         WHERE r.presale_id=a.presale_id AND r.reservation_status='ACTIVE') d ORDER BY a.presale_id DESC;
     SELECT r.reservation_id,r.reservation_no,r.presale_id,r.member_id,r.quantity,r.reservation_status,r.deposit_paid,
-        r.deposit_refunded,a.presale_unit_price*r.quantity-r.deposit_paid AS balance,o.order_no,p.product_name
+        r.deposit_refunded,a.presale_unit_price*r.quantity-r.deposit_paid AS balance,o.order_id,o.order_no,p.product_name
     FROM dbo.PresaleReservation r JOIN dbo.PresaleActivity a ON a.presale_id=r.presale_id
     JOIN dbo.Product p ON p.product_id=a.product_id LEFT JOIN dbo.SalesOrder o ON o.reservation_id=r.reservation_id
     WHERE (@customer=0 AND IS_MEMBER('web_inventory')<>1) OR (@customer=1 AND r.member_id=TRY_CONVERT(int,SESSION_CONTEXT(N'member_id')))

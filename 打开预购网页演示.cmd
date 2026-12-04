@@ -2,6 +2,12 @@
 setlocal
 pushd "%~dp0"
 set "PYTHONUTF8=1"
-".conda-env\python.exe" -c "import runpy,sys;from pathlib import Path;p=next(Path.cwd().glob('*/*/verify_presale_web.py'));sys.path.insert(0,str(p.parent));sys.argv=[str(p),'--interactive'];runpy.run_path(str(p),run_name='__main__')"
-if errorlevel 1 pause
+set "storePython=python"
+if exist ".conda-env\python.exe" set "storePython=.conda-env\python.exe"
+if defined CONDA_PREFIX if exist "%CONDA_PREFIX%\python.exe" set "storePython=%CONDA_PREFIX%\python.exe"
+if defined VIRTUAL_ENV if exist "%VIRTUAL_ENV%\Scripts\python.exe" set "storePython=%VIRTUAL_ENV%\Scripts\python.exe"
+"%storePython%" "run_store_demo.py"
+set "storeResult=%errorlevel%"
+if not "%storeResult%"=="0" pause
 popd
+exit /b %storeResult%

@@ -36,6 +36,7 @@ INVENTORY_DB_ERRORS = {
     53312: ("BUSINESS_RULE", "仅能在到货后、提货期限内提货", 409),
     53201: ("NOT_FOUND", "订单不存在", 404),
     53202: ("BUSINESS_RULE", "仅现货草稿可以结账或取消", 409),
+    53211: ("BUSINESS_RULE", "订单已成交，无法更改顾客身份。", 409),
     53203: ("BUSINESS_RULE", "结账员工无效", 409),
     53204: ("BUSINESS_RULE", "会员已停用", 409),
     53205: ("BUSINESS_RULE", "请先添加商品明细", 409),

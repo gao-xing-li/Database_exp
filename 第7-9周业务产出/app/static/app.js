@@ -252,12 +252,16 @@ async function action(button) {
     case "delete-product":if(confirm("仅删除无库存、无历史关联的商品。确认删除？")){await api("/products/"+id,"DELETE");await loadProducts();}return;
     case "adjust-stock":{const p=state.products.find(p=>p.product_id===id),f=$("#inventory-form");f.reset();f.product_id.value=id;f.reorder_point.value=p.reorder_point||0;$("#inventory-product").textContent=`${p.product_name} · 实际 ${p.on_hand_qty??0} / 预留 ${p.reserved_qty??0}`;$("#inventory-dialog").showModal();return;}
     case "refresh-orders":await refreshOrders();return;
+    case "open-pickup-order":
+      await switchTab("orders");
+      if(state.tab==="orders")await viewOrder(id);
+      return;
     case "view-order":await viewOrder(id);return;
     case "save-member":await api(`/orders/${id}`,"PATCH",{member_id:$("#detail-member").value||null});break;
     case "save-item":await api(`/orders/${current}/items/${id}`,"PUT",{quantity:$("#qty-"+id).value});break;
     case "delete-item":await api(`/orders/${current}/items/${id}`,"DELETE");break;
     case "add-item":if(!$("#item-product").value)throw new Error("请先选择商品");if(!$("#item-qty").checkValidity())throw new Error("数量必须为1至1000000的整数");await api(`/orders/${current}/items/${$("#item-product").value}`,"PUT",{quantity:$("#item-qty").value,expected_unit_price:state.orderProducts.find(p=>String(p.product_id)===$("#item-product").value)?.sale_price});break;
-    case "checkout":if(!confirm(`确认按本单明细结账，共 ¥${money(state.detail?.amount)}，并扣减库存？`))return;await api(`/orders/${id}/checkout`,"POST",{});await loadOrderProducts();break;
+    case "checkout":if(!confirm(`确认以${state.detail?.order.member_id ? "会员 #" + state.detail.order.member_id : "散客"}身份结账？成交后无法更改顾客身份。共 ¥${money(state.detail?.amount)}，并扣减库存？`))return;await api(`/orders/${id}/checkout`,"POST",{});await loadOrderProducts();break;
     case "cancel-order":if(!confirm("确认取消此草稿订单？"))return;await api(`/orders/${id}/cancel`,"POST",{});break;
     case "delete-order":if(!confirm("确认删除此草稿及其明细？"))return;await api(`/orders/${id}`,"DELETE");$("#detail-panel").hidden=true;await loadOrders();return;
   }
