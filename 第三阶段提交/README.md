@@ -2,9 +2,14 @@
 
 12 月预购补充见[网页演示步骤、第一阶段业务对照和实测截图](结果/预购演示与验收.md)。原周次记录和既有 PDF 保留提交当时的结果。
 
-从仓库根目录运行 `python run_store_demo.py` 打开统一工作台。查看已存样例、安装增量、重放验收分别见[运行与验证](../README.md#运行与验证)。
-
 本目录包含销售结账、库存与补货、销售报表及并发实验。销售侧安装方法、样例金额、双会话执行顺序和验收入口见 [A 侧交接](A侧交接.md)。
+
+## 启动统一工作台
+
+1. **首次准备**时，按[换机运行说明](结果/预购演示与验收.md#换一台-windows-电脑运行)安装依赖、设置 SQL Server 连接和演示密码，然后从仓库根目录运行 `python 第三阶段提交/prepare_stage3.py --acceptance`。这会创建 `AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance`，并生成与它配套的 `第三阶段提交/acceptance.local.json`。已有该库和配置可直接从第 2 步开始。
+2. **日常展示**时，从仓库根目录运行 `python run_store_demo.py`。用原门店账号登录，现货、库存、预购和补货共用上述 A 验收库。若启动窗口提示进入隔离展示，本轮交易只保留到窗口关闭。
+
+查看已存样例、安装增量、重放验收分别见[运行与验证](../README.md#运行与验证)。
 
 ## 助教验收入口
 
@@ -17,7 +22,7 @@
 | 第 12 周 | [分类递归](代码/recursive_query.sql)、[结账事务](代码/order_transaction.sql)、[补货事务](代码/restock_transaction.sql) | [结账断言](测试/sales_checks.sql)、[补货用例](测试/12_restock_checks.sql)、[分类用例](测试/12_category_checks.sql)、[第 12 周结果](结果/第12周结果记录.md) |
 | 第 13 周 | [九组 A/B 脚本与执行顺序](A侧交接.md#第-13-周逐步复现)、[独立清理](代码/第13周并发/cleanup.sql) | [库存初始化](测试/baseline.sql)、[订单初始化](测试/sales_baseline.sql)、[验收驱动](测试/run_sales_acceptance.py)、[第 13 周结果](结果/第13周结果记录.md) |
 
-[最终报告（SYSU LaTeX，9 页）](报告/第三阶段实验报告-修订版.pdf)按周展示截图与实测结果，第 1 节列明郑立峰负责 A、李维政负责 B，第 2–6 节解释业务设计。[课程验收对照](结果/课程验收对照.md)逐项列出课件要求与对应证据，[AI 使用记录](ai_log.md)记录辅助过程和验证结论。
+[最终报告（SYSU LaTeX）](报告/第三阶段实验报告-修订版.pdf)记录小组分工、按周实测、预购扩展与整改经过。[课程验收对照](结果/课程验收对照.md)逐项列出课件要求与对应证据，[AI 使用记录](ai_log.md)记录辅助过程和验证结论。
 
 2026-12-03 在新建的本机 A 验收副本上直接重放了最终九对 A/B 文件，九轮及随后的销售、库存、补货和分类回归全部通过。当天还从 Chrome 店员页面建单、确认结账，刷新后实收 171.95 元，日报及两条销售流水均对上。[本轮环境、订单及原始证据](结果/README.md#2026-12-03-本机联合复验)
 
@@ -30,7 +35,9 @@
 | 共用来源字段与补货暂停接口 | [设计与交接](设计与交接.md) · [hold_restock.sql](测试/hold_restock.sql) |
 | 验证状态与报告 | [带图的每周结果](结果/README.md) · [SYSU LaTeX 总报告](报告/第三阶段实验报告-修订版.pdf) · [报告源码](报告/main.tex) · [AI 使用记录](ai_log.md) |
 
-## 准备第三阶段样例库
+## 可选：用普通 Stage3 库独立复现库存与补货实验
+
+要在另一套数据上单独做库存与补货实验时，按本节准备普通 Stage3 库。统一工作台展示只需上面的 A 验收库。
 
 在仓库根目录使用已有 Python 3.12 环境和 SQL Server。Windows 本机需要已能以 Windows 身份连接 SQL Server，并装有 [应用的 Windows 依赖](../第7-9周业务产出/requirements-windows.txt)。下面以端口 1433 为例。端口、安装和 SQL 登录方式见[第二阶段运行说明](../第二阶段提交/第7-9周_Web应用与集成测试/README.md)。
 
@@ -44,9 +51,11 @@ $env:COURSE_DEMO_PASSWORD = [System.Net.NetworkCredential]::new('', $demoPasswor
 python '.\第三阶段提交\prepare_stage3.py'
 ```
 
-初始化创建 `AnimeGoodsStoreDB_Week6App_Stage3`。脚本依次安装原 01–07、第六周迁移、Web 认证结构、第三阶段库存与销售对象，并创建 Web 账号。第三阶段使用 `course_stage3_` SQL 登录前缀。配置启用 `inventory_v2` 和 `sales_v2`，应用据此选择库存与结账入口。
+按上述命令初始化会创建 `AnimeGoodsStoreDB_Week6App_Stage3`，并将连接配置写入 `第三阶段提交/config.local.json`。脚本依次安装原 01–07、第六周迁移、Web 认证结构、第三阶段库存与销售对象，并创建 Web 账号。该库使用 `course_stage3_` SQL 登录前缀。配置启用 `inventory_v2` 和 `sales_v2`，应用据此选择库存与结账入口。
 
 已有完整销售 v2 库及成交快照的，可在专用库单独执行[经营视图增量](代码/sales_views.sql)后使用原配置。该增量让已完成现货按实际成交价计入旧订单详情、商品销售和会员消费。仅装过 B 对象的环境请使用上面的完整联合库初始化流程，在独立实例或空闲的专用目标上准备，保留旧 B 数据。初始化遇到同名库、配置或登录会停止。
+
+在刚才设置了 `COURSE_CONFIG` 的同一个 PowerShell 窗口中启动这个库的网页：
 
 ```powershell
 python '.\第7-9周业务产出\run.py'

@@ -12,6 +12,7 @@ from waitress import create_server
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "第7-9周业务产出"
 CONFIG = ROOT / "第三阶段提交/acceptance.local.json"
+DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance"
 sys.path.insert(0, str(APP))
 from app import create_app
 
@@ -30,11 +31,18 @@ def installed(config):
 
 def main():
     if not CONFIG.is_file():
-        raise SystemExit("缺少第三阶段样例库配置，请按 README 准备独立的 A 验收副本。")
+        raise SystemExit(
+            f"缺少统一工作台配置：{CONFIG}\n"
+            "首次建库请按《第三阶段提交/结果/预购演示与验收.md》中的“换一台 Windows 电脑运行”"
+            "设置环境，然后从仓库根目录运行 python 第三阶段提交/prepare_stage3.py --acceptance。"
+        )
     config = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-    if (config["database"] != "AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance"
-            or not config.get("sales_v2") or not config.get("inventory_v2")):
-        raise SystemExit("需要已启用销售与库存模块的第三阶段 A 样例库。")
+    database = config.get("database")
+    if database != DATABASE:
+        raise SystemExit(f"配置 {CONFIG} 指向 {database or '（未填写库名）'}，统一工作台需要 {DATABASE}。"
+                         "请使用该 A 验收库对应的配置。")
+    if not config.get("sales_v2") or not config.get("inventory_v2"):
+        raise SystemExit(f"配置 {CONFIG} 需要同时启用 sales_v2 和 inventory_v2。")
     if not installed(config):
         print("正在为现有门店样例库安装预购和普通补货增量。", flush=True)
         result = subprocess.run([sys.executable, str(APP / "scripts/upgrade_presale.py"), "--config", str(CONFIG)])

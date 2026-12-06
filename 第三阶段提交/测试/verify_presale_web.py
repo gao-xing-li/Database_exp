@@ -240,4 +240,8 @@ if __name__=="__main__":
     scratch=STAGE.parent/"output"
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch,ignore_cleanup_errors=True) as work:
-        verify(config,STAGE/"结果",Path(work),interactive="--interactive" in sys.argv)
+        interactive = "--interactive" in sys.argv
+        screenshots = Path(work) if interactive else Path(tempfile.mkdtemp(prefix="预购截图_", dir=scratch))
+        if not interactive:
+            print(f"本轮截图目录：{screenshots}", flush=True)
+        verify(config,screenshots,Path(work),interactive=interactive)
