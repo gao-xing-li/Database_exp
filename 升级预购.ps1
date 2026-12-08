@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '进入环境.ps1')
 $sourceDirectory = Join-Path $PSScriptRoot '第7-9周业务产出'
 $upgrade = Join-Path $sourceDirectory 'scripts/upgrade_presale.py'
-foreach ($relative in @('第7-9周业务产出/config.local.json','第三阶段提交/acceptance.local.json')) {
+foreach ($relative in @('第7-9周业务产出/config.local.json','第三阶段提交/config.local.json','第三阶段提交/acceptance.local.json')) {
     $sampleConfig = Join-Path $PSScriptRoot $relative
     if (Test-Path -LiteralPath $sampleConfig) {
         python $upgrade --config $sampleConfig

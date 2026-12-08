@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent
 APP = ROOT / "第7-9周业务产出"
 CONFIG = ROOT / "第三阶段提交/acceptance.local.json"
 DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance"
+MIN_STORE_SCHEMA_VERSION = 1
 sys.path.insert(0, str(APP))
 from app import create_app
 
@@ -25,8 +26,11 @@ def installed(config):
         cursor = db.cursor()
         cursor.execute("SELECT OBJECT_ID('dbo.WebPresaleDesk','P'), "
                        "OBJECT_ID('dbo.WebRestockLines','V'), OBJECT_ID('dbo.SalesStatistics','P'), "
-                       "OBJECT_ID('dbo.ProtectCompletedOrderMember','TR')")
-        return all(value is not None for value in cursor.fetchone())
+                       "OBJECT_ID('dbo.ProtectCompletedOrderMember','TR'), OBJECT_ID('dbo.WebStoreSchemaVersion','V')")
+        if any(value is None for value in cursor.fetchone()):
+            return False
+        cursor.execute("SELECT schema_version FROM dbo.WebStoreSchemaVersion")
+        return cursor.fetchone()[0] >= MIN_STORE_SCHEMA_VERSION
 
 
 def main():
@@ -44,10 +48,10 @@ def main():
     if not config.get("sales_v2") or not config.get("inventory_v2"):
         raise SystemExit(f"配置 {CONFIG} 需要同时启用 sales_v2 和 inventory_v2。")
     if not installed(config):
-        print("正在为现有门店样例库安装预购和普通补货增量。", flush=True)
+        print("正在更新 A 验收库的门店业务规则，请稍候。", flush=True)
         result = subprocess.run([sys.executable, str(APP / "scripts/upgrade_presale.py"), "--config", str(CONFIG)])
         if result.returncode or not installed(config):
-            print("当前使用隔离展示：读取原商品和库存，操作只保留到关闭窗口。", flush=True)
+            print("A 验收库未完成升级，当前使用最新版隔离展示。操作只保留到窗口关闭。", flush=True)
             sys.path.insert(0, str(CONFIG.parent))
             from isolated_store import isolated_store
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:

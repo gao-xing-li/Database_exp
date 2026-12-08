@@ -38,10 +38,12 @@
     <div class="dialog-title"><h2>调整库存</h2><button type="button" data-close="inventory-dialog" aria-label="关闭">×</button></div>
     <p id="inventory-product"></p>
     <input name="product_id" type="hidden">
-    <label>库存增减数量<input type="number" name="delta" min="-1000000" max="1000000" step="1" required placeholder="{{ '盘盈填正数，盘亏填负数' if inventory_v2 else '入库填正数，盘亏填负数' }}"></label>
+    <label>库存增减数量<input type="number" name="delta" min="-1000000" max="1000000" step="1" required aria-describedby="inventory-rule inventory-preview" placeholder="{{ '盘盈填正数，盘亏填负数' if inventory_v2 else '入库填正数，盘亏填负数' }}"></label>
+    <p id="inventory-rule" class="hint">调整后实际库存不得小于 0。实际库存低于预留量时仍可保存。</p>
+    <p id="inventory-preview" class="stock-warning" role="status"></p>
     {% if inventory_v2 %}<label>调整原因<input name="reason" maxlength="200" required placeholder="例如盘点发现缺少 2 件"></label>{% endif %}
     <label>补货警戒值<input type="number" name="reorder_point" min="0" max="1000000" step="1" required></label>
-
+    <p id="inventory-error" class="stock-warning" role="alert"></p>
     <div class="dialog-actions">
       <button type="button" data-close="inventory-dialog">取消</button>
       <button type="submit" class="primary">确认调整</button>

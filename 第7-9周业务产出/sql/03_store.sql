@@ -158,3 +158,9 @@ WHERE o.purchase_type='RESTOCK';
 GO
 GRANT SELECT ON dbo.WebRestockLines TO web_manager,web_inventory;
 GO
+-- 启动脚本通过版本确认本次预购及补货增量已经完整安装。
+CREATE OR ALTER VIEW dbo.WebStoreSchemaVersion AS
+SELECT 1 AS schema_version;
+GO
+GRANT SELECT ON dbo.WebStoreSchemaVersion TO web_manager;
+GO

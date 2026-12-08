@@ -1,6 +1,6 @@
 "use strict";
 const presaleNames = {PLANNED:"尚未开始", OPEN:"可预订", CLOSED:"已截止", PURCHASING:"采购中",
-  ARRIVED:"可提货", FINISHED:"已结束", ACTIVE:"有效", CANCELLED:"已取消", EXPIRED:"逾期放弃", PICKED_UP:"已提货"};
+  ARRIVED:"可提货", AWAITING_RESTOCK:"等待补货", FINISHED:"已结束", ACTIVE:"有效", CANCELLED:"已取消", EXPIRED:"逾期放弃", PICKED_UP:"已提货"};
 const presaleTime = value => esc(value?.replace("T"," ").slice(0,19) || "待确定");
 let presaleRequest = 0;
 
@@ -14,7 +14,8 @@ function timeField(key, label, value="") {
   return `<label>${label}<input required type="datetime-local" step="1" name="${key}" value="${esc(value?.slice(0,19))}"></label>`;
 }
 function createPresaleForm(products) {
-  const eligible = products.filter(p=>p.product_status==="PENDING" || (p.product_status==="ON_SALE" && Number(p.available_qty??0)===0));
+  const eligible = products.filter(p=>reservationShortage(p)===0 &&
+    (p.product_status==="PENDING" || (p.product_status==="ON_SALE" && Number(p.available_qty??0)===0)));
   if (!eligible.length) return "<p>暂无可开展预售的商品</p>";
   const fields = `<label>活动编号<input required maxlength="20" name="code" placeholder="例如 PS-1203"></label>
     <label>商品<select name="product_id" required>${eligible.map(p=>option(p.product_id,p.product_name)).join("")}</select></label>`
@@ -53,11 +54,12 @@ function reservationRow(r, activity, role) {
     action = presaleForm(path+"/pickup","收尾款并提货","",
       `data-confirm="确认收取尾款 ¥${money(r.balance)}，一次交付 ${esc(r.quantity)} 件？"`);
   const active=r.reservation_status==="ACTIVE", picked=r.reservation_status==="PICKED_UP";
-  const progress=active ? ({OPEN:"已预订",CLOSED:"等待采购",PURCHASING:"等待到货",ARRIVED:"可提货"})[activity?.status]||"已预订" : presaleNames[r.reservation_status];
+  const progress=active ? ({OPEN:"已预订",CLOSED:"等待采购",PURCHASING:"等待到货",ARRIVED:"可提货",AWAITING_RESTOCK:"等待补货"})[activity?.status]||"已预订" : presaleNames[r.reservation_status];
+  const showDeadline=active&&["ARRIVED","AWAITING_RESTOCK"].includes(activity?.status);
   const payment=active||picked ? (picked?"已收尾款":"待付尾款")+" ¥"+money(r.balance) : "已退订金 ¥"+money(r.deposit_refunded);
   return `<tr><td>${esc(r.product_name)}<div>预订号 ${esc(r.reservation_no)}</div>${role==="customer"?"":`<div>会员 #${esc(r.member_id)}</div>`}</td>
     <td>${esc(r.quantity)} 件<div>已交订金 ¥${money(r.deposit_paid)}</div><div>${payment}</div></td>
-    <td>${esc(progress)}${active&&activity?.status==="ARRIVED"?`<div>提货期限 ${presaleTime(activity.pickup_deadline)}</div>`:""}
+    <td>${esc(progress)}${showDeadline?`<div>提货期限 ${presaleTime(activity.pickup_deadline)}</div>`:""}
     ${r.order_id?`<button type="button" data-action="open-pickup-order" data-id="${esc(r.order_id)}">查看销售单 ${esc(r.order_no)}</button>`:esc(r.order_no||"")}${action}</td></tr>`;
 }
 async function loadCatalogOffers(term,request,user) {

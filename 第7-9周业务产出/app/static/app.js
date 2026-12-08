@@ -1,9 +1,10 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const inventoryV2 = document.body.dataset.inventoryV2 === "true";
-const needsRestock = product => inventoryV2
+const reservationShortage = stock => Math.max(0, (stock.reserved_qty ?? 0) - (stock.on_hand_qty ?? 0));
+const needsRestock = product => reservationShortage(product) > 0 || (inventoryV2
   ? product.restock_qty > 0
-  : product.available_qty !== null && product.available_qty <= product.reorder_point;
+  : product.available_qty !== null && product.available_qty <= product.reorder_point);
 const state = {user:null, csrf:"", products:[], orderProducts:[], orders:[], lookups:{}, tab:"products", detail:null, searches:{products:"",inventory:""}, productRequest:0, orderRequest:0, pickerRequest:0, detailRequest:0};
 const roles = {manager:"店长 / 管理员",clerk:"销售 / 收银",inventory:"库存管理员",customer:"顾客"};
 const roleViews = {
@@ -98,16 +99,18 @@ function renderMetrics(loading=false) {
       [customer?"进行中":"待结账",state.orders.filter(o=>o.order_status==="CREATED"&&(customer||o.order_type==="SPOT")).length,customer?"尚未完成的本人订单":"允许继续编辑的现货草稿"],
       ["已完成",state.orders.filter(o=>o.order_status==="COMPLETED").length,customer?"已完成的本人订单":"已保存成交记录的订单"]];
   } else if(stock) {
+    const warehouse=state.user.role==="inventory";
     values=[["库存商品",state.products.length,"当前检索结果，最多200件"],
-      ["可售数量",state.products.reduce((s,p)=>s+Number(p.available_qty||0),0),"实际库存减预留库存"],
-      ["需要补货",state.products.filter(needsRestock).length,inventoryV2?"可售数量低于警戒值":"可售数量达到或低于警戒值"]];
+      ["可售数量",state.products.reduce((s,p)=>s+Number(p.available_qty||0),0),"扣除预留后可售的库存"],
+      warehouse?["需要补货",state.products.filter(needsRestock).length]:
+        ["已登记库存",state.products.filter(p=>p.on_hand_qty!==null).length]];
   } else if(state.user.role==="manager") {
     values=[["商品数量",state.products.length,"当前检索结果，最多200件"],
       ["在售商品",state.products.filter(p=>p.product_status==="ON_SALE").length,"当前列表已上架商品"],
       ["非在售商品",state.products.filter(p=>p.product_status!=="ON_SALE").length,"待上架或停售商品"]];
   } else {
     values=[["目录商品",state.products.length,"当前检索结果，最多200件"],
-      ["在售商品",state.products.filter(p=>p.product_status==="ON_SALE").length,"当前列表可销售商品"],
+      ["有现货商品",state.products.filter(p=>p.product_status==="ON_SALE"&&p.available_qty>0).length,"当前列表可销售商品"],
       ["可售数量",state.products.filter(p=>p.product_status==="ON_SALE").reduce((s,p)=>s+Number(p.available_qty||0),0),"当前列表在售商品可售合计"]];
   }
   ["products","stock","low"].forEach((key,index)=>{
@@ -121,7 +124,8 @@ async function loadProducts() {
   const offers = tab==="products" && state.user.role==="customer" ? loadCatalogOffers(term,request,user) : Promise.resolve();
   const products=await api("/products?q="+encodeURIComponent(term));
   if(request!==state.productRequest||state.user?.user_id!==user||state.tab!==tab)return;
-  state.products=state.user.role==="customer" ? products.filter(p=>p.product_status==="ON_SALE" && Number(p.available_qty)>0) : products;
+  state.products=state.user.role==="customer" ? products.filter(p=>p.product_status==="ON_SALE" &&
+    (p.available_qty>0 || reservationShortage(p)>0)) : products;
   renderProducts();await offers;
 }
 async function loadOrderProducts() {
@@ -133,7 +137,8 @@ async function loadOrderProducts() {
 }
 function renderProducts(loading=false) {
   const inventoryView=state.tab==="inventory", manager=state.user.role==="manager", customer=state.user.role==="customer";
-  const headings=inventoryView?["商品","实际库存","预留库存","可售库存","补货警戒值",...(inventoryV2?["建议补货量"]:[]),"库存状态","操作"]
+  const warehouse=state.user.role==="inventory", showRestockQuantity=warehouse&&inventoryV2;
+  const headings=inventoryView?["商品","实际库存","预留库存","可售库存","补货警戒值",...(showRestockQuantity?["建议补货量"]:[]),"库存状态","操作"]
     :manager?["商品","类别 / IP","售价","上架状态","操作"]
     :customer?["商品","类别 / IP","售价","可售库存"]:["商品","类别 / IP","售价","可售库存","上架状态"];
   $("#product-headings").innerHTML=`<tr>${headings.map((label,i)=>`<th${i===headings.length-1&&["操作"].includes(label)?' class="right"':""}>${label}</th>`).join("")}</tr>`;
@@ -142,16 +147,24 @@ function renderProducts(loading=false) {
   $("#product-rows").innerHTML=state.products.map(p=>{
     const product=`<td><div class="product-cell"><span class="product-icon">${esc(p.category_name.slice(0,1))}</span><div><strong>${esc(p.product_name)}</strong><small>${esc(p.product_code)}</small></div></div></td>`;
     const status=`<td><span class="badge ${p.product_status==="STOPPED"?"gray":p.product_status==="PENDING"?"warn":""}">${esc(names[p.product_status])}</span></td>`;
+    const shortage=reservationShortage(p);
     if(inventoryView) {
-      const hasStock=p.on_hand_qty!==null,low=needsRestock(p);
+      const hasStock=p.on_hand_qty!==null,low=warehouse&&needsRestock(p);
+      let stockStatus=!hasStock?"未登记库存":p.available_qty>0?"有可售库存":"无可售库存";
+      let badgeClass=!hasStock||p.available_qty===0?"gray":"";
+      if (low) {
+        stockStatus=shortage?`预留缺 ${shortage} 件 · 请立即申请补货`:"需要补货 · 请提交补货申请";
+        badgeClass=shortage?"urgent":"warn";
+      }
       const stockValue=value=>hasStock?esc(value):"—";
-      const restock=inventoryV2?`<td>${esc(p.restock_qty ?? "—")}</td>`:"";
+      const restock=showRestockQuantity?`<td>${esc(p.restock_qty ?? "—")}</td>`:"";
       const action=["manager","inventory"].includes(state.user.role)?`<button data-action="adjust-stock" data-id="${p.product_id}">调库存</button>`:"";
-      return `<tr>${product}<td>${stockValue(p.on_hand_qty)}</td><td>${stockValue(p.reserved_qty)}</td><td>${stockValue(p.available_qty)}</td><td>${stockValue(p.reorder_point)}</td>${restock}<td><span class="badge ${!hasStock?"gray":low?"warn":""}">${!hasStock?"未登记库存":low?"需要补货":"充足"}</span></td><td><div class="actions">${action}</div></td></tr>`;
+      return `<tr>${product}<td>${stockValue(p.on_hand_qty)}</td><td>${stockValue(p.reserved_qty)}</td><td>${stockValue(p.available_qty)}</td><td>${stockValue(p.reorder_point)}</td>${restock}<td><span class="badge ${badgeClass}">${stockStatus}</span></td><td><div class="actions">${action}</div></td></tr>`;
     }
     const info=`${product}<td>${esc(p.category_name)}<small>${esc(p.ip_name||"未指定 IP")}${p.character_name?" · "+esc(p.character_name):""}</small></td><td>¥ ${money(p.sale_price)}</td>`;
     if(manager)return `<tr>${info}${status}<td><div class="actions"><button data-action="edit-product" data-id="${p.product_id}">编辑</button><button class="danger" data-action="delete-product" data-id="${p.product_id}">删除</button></div></td></tr>`;
-    return `<tr>${info}<td>${p.available_qty===null?"暂无库存":esc(p.available_qty)}</td>${customer?"":status}</tr>`;
+    const availability=shortage?'<span class="badge warn">等待补货</span>':p.available_qty===null?"暂无库存":esc(p.available_qty);
+    return `<tr>${info}<td>${availability}</td>${customer?"":status}</tr>`;
   }).join("")||`<tr><td colspan="${headings.length}" class="empty">${customer?"暂无符合条件的现货":"没有找到商品，试试其他关键词。"}</td></tr>`;
 }
 async function switchTab(tab) {
@@ -228,7 +241,7 @@ async function viewOrder(id) {
   </tr>`).join("") || `<tr><td colspan="${editable ? 5 : 4}" class="empty">尚未添加商品明细。</td></tr>`}
   </tbody></table></div>
   ${editable ? `<div class="order-tools">
-    <select id="item-product" aria-label="添加商品">${state.orderProducts.filter(p=>p.product_status==="ON_SALE")
+    <select id="item-product" aria-label="添加商品">${state.orderProducts.filter(p=>p.product_status==="ON_SALE"&&reservationShortage(p)===0)
       .map(p=>option(p.product_id,`${p.product_name} · 当前标价¥${money(p.sale_price)} · 可售${p.available_qty??0}`)).join("")}</select>
     <input id="item-qty" type="number" min="1" max="1000000" value="1" aria-label="购买数量">
     <button data-action="add-item">添加 / 替换数量</button>
@@ -250,7 +263,19 @@ async function action(button) {
   switch(button.dataset.action) {
     case "edit-product":editProduct(id);return;
     case "delete-product":if(confirm("仅删除无库存、无历史关联的商品。确认删除？")){await api("/products/"+id,"DELETE");await loadProducts();}return;
-    case "adjust-stock":{const p=state.products.find(p=>p.product_id===id),f=$("#inventory-form");f.reset();f.product_id.value=id;f.reorder_point.value=p.reorder_point||0;$("#inventory-product").textContent=`${p.product_name} · 实际 ${p.on_hand_qty??0} / 预留 ${p.reserved_qty??0}`;$("#inventory-dialog").showModal();return;}
+    case "adjust-stock":{
+      const p=state.products.find(p=>p.product_id===id),form=$("#inventory-form");
+      form.reset();
+      form.product_id.value=id;
+      form.reorder_point.value=p.reorder_point??0;
+      form.dataset.onHand=p.on_hand_qty??0;
+      form.dataset.reserved=p.reserved_qty??0;
+      $("#inventory-product").textContent=`${p.product_name} · 实际 ${form.dataset.onHand} / 预留 ${form.dataset.reserved}`;
+      $("#inventory-preview").textContent="";
+      $("#inventory-error").textContent="";
+      $("#inventory-dialog").showModal();
+      return;
+    }
     case "refresh-orders":await refreshOrders();return;
     case "open-pickup-order":
       await switchTab("orders");
@@ -276,21 +301,36 @@ $("#new-order").addEventListener("click",()=>$("#new-order-dialog").showModal())
 document.querySelectorAll("[data-tab]").forEach(el=>el.addEventListener("click",guarded(()=>switchTab(el.dataset.tab))));
 document.addEventListener("click",event=>{const close=event.target.closest("[data-close]");if(close)$("#"+close.dataset.close).close();const button=event.target.closest("[data-action]");if(button)guarded(()=>action(button))({preventDefault(){},currentTarget:button});});
 $("#product-form").addEventListener("submit",guarded(async()=>{const data=Object.fromEntries(new FormData($("#product-form"))),id=data.product_id;delete data.product_id;await api("/products"+(id?"/"+id:""),id?"PUT":"POST",data);$("#product-dialog").close();await loadProducts();notice("商品已保存");}));
+$("#inventory-form [name='delta']").addEventListener("input", event=>{
+  const input=event.currentTarget;
+  const projectedQty=Number(input.form.dataset.onHand)+input.valueAsNumber;
+  const shortage=Number(input.form.dataset.reserved)-projectedQty;
+  $("#inventory-error").textContent="";
+  $("#inventory-preview").textContent=!input.validity.valid ? ""
+    : projectedQty<0 ? "按当前库存计算，调整后实际库存将小于 0。"
+    : shortage>0 && state.user?.role==="inventory" ? `预计调整后预留缺 ${shortage} 件，保存后请立即到「门店业务」提交补货申请。` : "";
+});
 $("#inventory-form").addEventListener("submit",guarded(async event=>{
   const form=event.currentTarget;
   if(form.dataset.saving || !form.reorder_point.reportValidity())return;
   const data=Object.fromEntries(new FormData(form));
   const reorderOnly=event.submitter?.value==="reorder-point";
   form.dataset.saving="true";
+  $("#inventory-error").textContent="";
+  let stock;
   try {
     if(reorderOnly)await api(`/inventory/${data.product_id}/reorder-point`,"PATCH",{reorder_point:data.reorder_point});
-    else await api(`/inventory/${data.product_id}/adjust`,"POST",data);
-    $("#inventory-dialog").close();
-    await loadProducts();
-    notice(reorderOnly?"补货警戒值已更新":"库存已调整");
+    else stock=await api(`/inventory/${data.product_id}/adjust`,"POST",data);
+  } catch (error) {
+    $("#inventory-error").textContent=error.message;
+    return;
   } finally {
     delete form.dataset.saving;
   }
+  $("#inventory-dialog").close();
+  const shortage=stock && state.user?.role==="inventory" ? reservationShortage(stock) : 0;
+  notice(reorderOnly?"补货警戒值已更新":shortage?`库存已调整，预留还缺 ${shortage} 件。请立即到「门店业务」提交补货申请。`:"库存已调整");
+  await loadProducts();
 }));
 $("#new-order-form").addEventListener("submit",guarded(async()=>{const data=Object.fromEntries(new FormData($("#new-order-form"))),result=await api("/orders","POST",data);$("#new-order-dialog").close();await viewOrder(result.order_id);await loadOrders();notice("草稿已创建，请添加商品");}));
 async function initialize(){if(!state.user){showSession();return;}state.lookups=await api("/lookups");fillLookups();await switchTab(policy().home);showSession();}

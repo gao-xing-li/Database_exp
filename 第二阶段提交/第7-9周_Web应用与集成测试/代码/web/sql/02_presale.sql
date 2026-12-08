@@ -1,11 +1,26 @@
 /* 第六周迁移和 Web 身份结构之上的增量，可在已有样例库重复安装。 */
 IF OBJECT_ID(N'dbo.WebUser',N'U') IS NULL OR OBJECT_ID(N'dbo.WebOrderSeq',N'SO') IS NULL
     THROW 53300,N'请先安装 Web 角色和订单序列。',1;
+-- 实际量和预留量各自保持非负。盘亏可以使实际量暂时低于预留量。
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.Inventory')
+           AND name=N'CK_Inventory_ReservedNotExceedOnHand')
+    ALTER TABLE dbo.Inventory DROP CONSTRAINT CK_Inventory_ReservedNotExceedOnHand;
 IF COL_LENGTH('dbo.PresaleReservation','request_key') IS NULL
     ALTER TABLE dbo.PresaleReservation ADD request_key uniqueidentifier NULL;
 GO
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.PresaleReservation') AND name='UX_Reservation_Request')
     CREATE UNIQUE INDEX UX_Reservation_Request ON dbo.PresaleReservation(member_id,request_key) WHERE request_key IS NOT NULL;
+GO
+CREATE OR ALTER VIEW dbo.vw_InventoryStatus AS
+SELECT p.product_id,p.product_code,p.product_name,i.on_hand_qty,i.reserved_qty,
+       CASE WHEN i.on_hand_qty<i.reserved_qty THEN 0 ELSE i.on_hand_qty-i.reserved_qty END AS available_qty,
+       i.reorder_point,
+       CASE WHEN i.on_hand_qty<i.reserved_qty THEN 'RESERVATION_SHORTAGE'
+            WHEN i.on_hand_qty=i.reserved_qty THEN 'OUT_OF_STOCK'
+            WHEN i.on_hand_qty-i.reserved_qty<=i.reorder_point THEN 'LOW_STOCK'
+            ELSE 'NORMAL' END AS stock_status,
+       i.updated_at
+FROM dbo.Product p JOIN dbo.Inventory i ON i.product_id=p.product_id;
 GO
 CREATE OR ALTER PROCEDURE dbo.WebCheckPresaleEmployee @employee int,@role nvarchar(50)
 AS
@@ -21,12 +36,14 @@ CREATE OR ALTER PROCEDURE dbo.WebCheckPresaleProduct @product int
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @status varchar(20);
+    DECLARE @status varchar(20),@available int;
     SELECT @status=product_status FROM dbo.Product WITH(HOLDLOCK) WHERE product_id=@product;
     IF @status IS NULL OR @status NOT IN ('PENDING','ON_SALE')
         THROW 53302,N'请选择可开展活动的商品。',1;
-    IF @status='ON_SALE' AND EXISTS(SELECT 1 FROM dbo.Inventory WITH(HOLDLOCK)
-        WHERE product_id=@product AND on_hand_qty>reserved_qty)
+    SELECT @available=on_hand_qty-reserved_qty FROM dbo.Inventory WITH(HOLDLOCK) WHERE product_id=@product;
+    IF @available<0
+        THROW 53316,N'商品正在等待补货。',1;
+    IF @status='ON_SALE' AND @available>0
         THROW 53315,N'该商品已有可售现货，请直接到店购买。',1;
 END;
 GO
@@ -94,9 +111,12 @@ BEGIN
     EXEC sys.sp_set_session_context @key=N'inventory_audit',@value=@context;
     IF NOT EXISTS(SELECT 1 FROM dbo.Inventory WITH(UPDLOCK,HOLDLOCK) WHERE product_id=@product)
         INSERT dbo.Inventory(product_id) VALUES(@product);
-    UPDATE dbo.Inventory SET on_hand_qty=on_hand_qty+@on_hand,reserved_qty=reserved_qty+@reserved,updated_at=SYSDATETIME()
-    WHERE product_id=@product AND CONVERT(bigint,reserved_qty)+@reserved>=0
-      AND CONVERT(bigint,on_hand_qty)+@on_hand>=CONVERT(bigint,reserved_qty)+@reserved;
+    UPDATE dbo.Inventory SET on_hand_qty=CONVERT(bigint,on_hand_qty)+@on_hand,
+        reserved_qty=CONVERT(bigint,reserved_qty)+@reserved,updated_at=SYSDATETIME()
+    WHERE product_id=@product AND CONVERT(bigint,on_hand_qty)+@on_hand BETWEEN 0 AND 2147483647
+      AND CONVERT(bigint,reserved_qty)+@reserved BETWEEN 0 AND 2147483647
+      -- 取消或到期可释放预留，提货仍要有本单所需的实际库存。新增缺口时要求库存足够。
+      AND (@on_hand>=@reserved OR CONVERT(bigint,on_hand_qty)+@on_hand>=CONVERT(bigint,reserved_qty)+@reserved);
     IF @@ROWCOUNT<>1 THROW 53306,N'库存不能覆盖本次预留或提货。',1;
     EXEC sys.sp_set_session_context @key=N'inventory_audit',@value=NULL;
 END;
@@ -188,6 +208,9 @@ BEGIN
         IF @status<>'ARRIVED' OR @deadline IS NULL OR @now>@deadline
             THROW 53312,N'仅能在到货后、提货期限内结清整笔预订。',1;
         EXEC dbo.WebCheckPresaleEmployee @employee,N'销售/收银店员';
+        IF EXISTS(SELECT 1 FROM dbo.Inventory WITH(UPDLOCK,HOLDLOCK)
+                  WHERE product_id=@product AND on_hand_qty<reserved_qty)
+            THROW 53316,N'商品正在等待补货。',1;
         SET @order=NEXT VALUE FOR dbo.WebOrderSeq;
         INSERT dbo.SalesOrder(order_id,order_no,order_type,member_id,cashier_id,reservation_id,order_time,order_status)
         VALUES(@order,CONCAT('PICK',@order),'PRESALE',@member,@employee,@reservation,@now,'COMPLETED');
@@ -255,16 +278,19 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @customer bit=IIF(IS_MEMBER('web_customer')=1,1,0),@now datetime2=SYSDATETIME();
     SELECT a.presale_id,a.presale_code,p.product_code,p.product_name,a.presale_unit_price,a.deposit_per_unit,a.start_time,a.end_time,a.pickup_deadline,
-        CASE WHEN a.presale_status IN ('OPEN','PLANNED') AND @now>=a.end_time THEN 'CLOSED'
+        CASE WHEN a.presale_status='ARRIVED' AND i.on_hand_qty<i.reserved_qty THEN 'AWAITING_RESTOCK'
+             WHEN a.presale_status IN ('OPEN','PLANNED') AND @now>=a.end_time THEN 'CLOSED'
              WHEN a.presale_status='OPEN' AND @now<a.start_time THEN 'PLANNED' ELSE a.presale_status END AS status,
-        CAST(CASE WHEN p.product_status='PENDING' OR (p.product_status='ON_SALE'
+        CAST(CASE WHEN i.on_hand_qty<i.reserved_qty THEN 0
+             WHEN p.product_status='PENDING' OR (p.product_status='ON_SALE'
              AND COALESCE(i.on_hand_qty-i.reserved_qty,0)=0) THEN 1 ELSE 0 END AS bit) AS can_reserve,
         CASE WHEN @customer=0 THEN d.qty END AS demand_qty,CASE WHEN @customer=0 THEN a.decision_demand_qty END AS decision_qty,
         CASE WHEN @customer=0 THEN a.planned_purchase_qty END AS ordered_qty,
         CASE WHEN @customer=0 THEN line.received_qty END AS received_qty,
         CASE WHEN @customer=0 THEN i.on_hand_qty END AS on_hand_qty,
         CASE WHEN @customer=0 THEN i.reserved_qty END AS stock_reserved_qty,
-        CASE WHEN @customer=0 THEN i.on_hand_qty-i.reserved_qty END AS available_qty
+        CASE WHEN @customer=0 AND i.on_hand_qty<i.reserved_qty THEN 0
+             WHEN @customer=0 THEN i.on_hand_qty-i.reserved_qty END AS available_qty
     FROM dbo.PresaleActivity a JOIN dbo.Product p ON p.product_id=a.product_id LEFT JOIN dbo.Inventory i ON i.product_id=p.product_id
     LEFT JOIN dbo.PurchaseOrder po ON po.presale_id=a.presale_id AND po.purchase_status='RECEIVED'
     LEFT JOIN dbo.PurchaseOrderItem line ON line.purchase_id=po.purchase_id AND line.product_id=a.product_id

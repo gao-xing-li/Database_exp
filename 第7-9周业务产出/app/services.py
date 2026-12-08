@@ -122,8 +122,8 @@ class Services:
                 repo.init_inventory(product_id)
                 stock = {"on_hand_qty": 0, "reserved_qty": 0}
             new_qty = stock["on_hand_qty"] + delta
-            if new_qty < stock["reserved_qty"] or new_qty > 2147483647:
-                raise AppError("BUSINESS_RULE", "调整后库存不能少于预留库存或超出范围", 409)
+            if not 0 <= new_qty <= 2147483647:
+                raise AppError("BUSINESS_RULE", "调整后实际库存必须在 0 至 2147483647 之间", 409)
             repo.adjust_inventory(product_id, delta, reorder)
             return repo.inventory(product_id)
 

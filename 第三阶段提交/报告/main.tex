@@ -205,16 +205,18 @@
 
 \subsubsection{库存调整与建议补货量对象}
 
-库存侧核心过程为 \code{AdjustInventory} 与 \code{SetInventoryReorderPoint}，标量函数为 \code{RestockQuantity(@product_id, @target_qty)}。手工调整要求调整量非零、原因非空（不超过 200 字）、操作员工在职且调整后在手量不低于预留量；若历史商品缺少库存行，则在事务内自动补建零库存记录后再写入增量，并通过序列 \code{InventoryAdjustmentSeq} 分配唯一调整编号作为审计来源。建议补货量函数按 $\max(\text{目标量} - (\text{在手量} - \text{预留量}), 0)$ 计算，核心实现如下：
+库存侧核心过程为 \code{AdjustInventory} 与 \code{SetInventoryReorderPoint}。手工调整要求增减量非零，操作员工在职，并填写长度不超过 200 字的原因。调整后的实际量最低为 0，盘亏低于预留量时保留原有预留。仓管库存页显示缺少件数，提示立即申请补货，由店长根据申请决定采购。历史商品缺少库存行时在同一事务中补建零库存记录，调整编号由 \code{InventoryAdjustmentSeq} 分配。
+
+\code{RestockQuantity(@product_id, @target_qty)} 按 $\max(\text{目标量} + \text{预留量} - \text{在手量}, 0)$ 计算，建议量包含预留缺口。核心实现如下。
 
 \begin{lstlisting}[caption={建议补货量标量函数核心逻辑（function.sql）},label={lst:restock_qty}]
 CREATE OR ALTER FUNCTION dbo.RestockQuantity(@product_id int, @target_qty int = NULL)
-RETURNS int
+RETURNS bigint
 AS
 BEGIN
     IF @target_qty < 0 RETURN NULL;
-    DECLARE @gap int;
-    SELECT @gap = COALESCE(@target_qty, i.reorder_point, 0)
+    DECLARE @gap bigint;
+    SELECT @gap = CONVERT(bigint, COALESCE(@target_qty, i.reorder_point, 0))
                   - (COALESCE(i.on_hand_qty, 0) - COALESCE(i.reserved_qty, 0))
     FROM dbo.Product AS p
     LEFT JOIN dbo.Inventory AS i ON i.product_id = p.product_id
@@ -227,7 +229,7 @@ END;
 
 \subsubsection{第 10 周正反例实测与网页核验}
 
-表~\ref{tab:w10_results} 汇总了销售组（A 专用库店员角色）与库存组（B 专用库 SSMS）在第 10 周的正反例实测结果，全部断言脚本末尾均输出 \code{PASS}。图~\ref{fig:w10_web} 展示了 Chrome 工作台在 2026-12-01 的实测界面：当日共成交 2 单、5 件、实收 66.52 元，订单 \code{W13-S-PQ} 实收 42.76 元、会员优惠 2.24 元，与 SQL 过程返回值逐项吻合。
+表~\ref{tab:w10_results} 汇总了销售组（A 专用库店员角色）与库存组（B 专用库 SSMS）在第 10 周的正反例实测结果。盘亏造成预留缺口是 12 月 8 日修订规则补充的用例，真实业务流程仍待复验。图~\ref{fig:w10_web} 展示了 Chrome 工作台在 2026-12-01 的实测界面：当日共成交 2 单、5 件、实收 66.52 元，订单 \code{W13-S-PQ} 实收 42.76 元、会员优惠 2.24 元，与 SQL 过程返回值逐项吻合。
 
 \begin{table}[!htbp]
   \centering
@@ -510,6 +512,8 @@ SQL Server 死锁监视器检测到循环等待后，终止优先级较低的会
 
 \subsection{预购库存变化与第三阶段审计}
 
+实际库存低于预留时，可售量按零计算，商品目录和相关未提货预订显示等待补货。收银员办理提货时，过程在成交前锁定库存并检查预留是否补足。补齐预留后，仍在期限内的预订恢复可提货，取消或逾期仍可以释放预留。
+
 预购所有库存变动统一收口在 \code{WebPresaleStock} 存储过程中。该过程在修改 \code{dbo.Inventory} 前按第三阶段合同写入 \code{SESSION_CONTEXT(N'inventory_audit')}，将到货留货记为 \code{PRESALE_RECEIVE}、提货核销记为 \code{PRESALE_PICKUP}、取消或逾期释放记为 \code{PRESALE_RELEASE}，由第三阶段审计触发器 \code{TR_Inventory_Audit} 记录库存前后值与来源：
 
 \begin{lstlisting}[caption={预购库存变动与第三阶段审计上下文衔接（02\_presale.sql）},label={lst:presale_stock}]
@@ -527,12 +531,14 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Inventory WITH (UPDLOCK, HOLDLOCK) WHERE product_id = @product)
         INSERT dbo.Inventory(product_id) VALUES (@product);
     UPDATE dbo.Inventory
-    SET on_hand_qty = on_hand_qty + @on_hand,
-        reserved_qty = reserved_qty + @reserved,
+    SET on_hand_qty = CONVERT(bigint, on_hand_qty) + @on_hand,
+        reserved_qty = CONVERT(bigint, reserved_qty) + @reserved,
         updated_at = SYSDATETIME()
     WHERE product_id = @product
-      AND CONVERT(bigint, reserved_qty) + @reserved >= 0
-      AND CONVERT(bigint, on_hand_qty) + @on_hand >= CONVERT(bigint, reserved_qty) + @reserved;
+      AND CONVERT(bigint, on_hand_qty) + @on_hand BETWEEN 0 AND 2147483647
+      AND CONVERT(bigint, reserved_qty) + @reserved BETWEEN 0 AND 2147483647
+      AND (@on_hand >= @reserved OR CONVERT(bigint, on_hand_qty) + @on_hand
+          >= CONVERT(bigint, reserved_qty) + @reserved);
     IF @@ROWCOUNT <> 1 THROW 53306, N'库存不能覆盖本次预留或提货。', 1;
     EXEC sys.sp_set_session_context @key = N'inventory_audit', @value = NULL;
 END;

@@ -133,6 +133,21 @@ def test_v1_can_keep_existing_adjustment_body(web):
     db.commit.assert_called_once()
 
 
+@pytest.mark.parametrize(("delta", "status"), [(-6, 200), (-8, 200), (-9, 409)])
+def test_v1_adjustment_checks_actual_stock_floor(web, delta, status):
+    client, db, _, headers = web(inventory_v2=False)
+    adjusted = {**STOCK, "on_hand_qty": STOCK["on_hand_qty"] + delta}
+    db.cursor.return_value.fetchone.side_effect = [STOCK, STOCK, adjusted]
+    response = client.post("/api/inventory/7/adjust", headers=headers, json={"delta": delta, "reorder_point": 12})
+    assert response.status_code == status
+    if status == 200:
+        assert response.json["data"] == adjusted
+        db.commit.assert_called_once()
+    else:
+        assert "0" in response.json["message"]
+        db.rollback.assert_called_once()
+
+
 def test_v2_checkout_passes_sale_source_during_transition(web):
     client, db, _, headers = web(role="clerk")
     cursor = db.cursor.return_value

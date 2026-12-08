@@ -95,8 +95,8 @@ def isolated_store(config, work, *, catalog=False):
                 sql=sql.replace("dbo.WebRestockLines","("+lines+") AS receipt")
                 sql = sql.replace("dbo.WebSaleLinePrice", "(" + view + ")")
                 sql = sql.replace("dbo.RestockQuantity(p.product_id,NULL)",
-                                  "IIF(COALESCE(i.reorder_point-i.on_hand_qty+i.reserved_qty,0)>0,"
-                                  "i.reorder_point-i.on_hand_qty+i.reserved_qty,0)")
+                                  "IIF(COALESCE(CONVERT(bigint,i.reorder_point)-i.on_hand_qty+i.reserved_qty,0)>0,"
+                                  "CONVERT(bigint,i.reorder_point)-i.on_hand_qty+i.reserved_qty,0)")
                 return super().all(sql.replace("dbo.",prefix).replace(prefix+"SaleQuote",quote),params)
 
         @contextmanager

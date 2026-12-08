@@ -18,6 +18,9 @@ def setup(db, prefix="#"):
     for batch in re.split(r"^GO\s*$",schema,flags=re.M):
         if "CREATE TABLE dbo." in batch:
             batch = batch[batch.index("CREATE TABLE dbo."):]
+            # 与 Web 增量一致，临时库存允许记录盘亏造成的预留缺口。
+            batch = re.sub(r",\s*CONSTRAINT CK_Inventory_ReservedNotExceedOnHand\s+"
+                           r"CHECK \(reserved_qty <= on_hand_qty\)", "", batch)
             # 临时约束由 SQL Server 命名，避免不同验收会话间的名称冲突。
             execute_local(re.sub(r"CONSTRAINT \w+\s+", "", batch.replace("dbo.","#")))
     def seed(sql):
@@ -107,6 +110,18 @@ def verify(db):
     assert query("SELECT decision_demand_qty,planned_purchase_qty FROM #PresaleActivity")== (12,14)
     assert query("EXEC #WebCancelPresale 3")[2]==0 and stock()==(14,6)
     print("通过 整批到货14件、仅预留8件、6件转现货；到货后取消2件，只释放预留")
+    cur.execute("UPDATE #Inventory SET on_hand_qty=2 WHERE product_id=1")
+    desk = query("EXEC #WebPresaleDesk")
+    assert dict(zip((column[0] for column in cur.description), desk))["status"]=="AWAITING_RESTOCK"
+    # 本笔只提 1 件，实际库存虽够本笔，仍须先补齐全部预留。
+    rejected("EXEC #WebPickupPresale 4,1",53316)
+    rejected("EXEC #WebCheckPresaleProduct 1",53316)
+    assert stock()==(2,6)
+    assert query("SELECT COUNT(*) FROM #SalesOrder WHERE reservation_id=4")== (0,)
+    cur.execute("UPDATE #Inventory SET on_hand_qty=14 WHERE product_id=1")
+    desk = query("EXEC #WebPresaleDesk")
+    assert dict(zip((column[0] for column in cur.description), desk))["status"]=="ARRIVED"
+    print("通过 实际库存低于预留时显示等待补货，拒绝提货和新增预订，补足后恢复可提货")
     order,paid,refund,total,balance=query("EXEC #WebPickupPresale 1,1")
     assert (paid,refund,total,balance)==(60,0,240,180) and stock()==(11,3)
     rejected("EXEC #WebPickupPresale 1,1",53311)

@@ -7,3 +7,7 @@
 .window-menu a:hover,.window-menu a:focus{background:var(--warm)}
 
 #catalog-presales>h2,#catalog-offers:not(:has(table)){padding:16px 22px} td small,.hint,.small{color:var(--ink)} input,select,button,summary{font-size:1rem} td small{font-weight:400}
+
+.badge.urgent{background:#fff1eb;color:#903924}
+.stock-warning{color:#903924;margin:12px 0}
+.stock-warning:empty{margin:0}

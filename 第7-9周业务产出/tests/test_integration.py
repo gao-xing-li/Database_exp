@@ -91,13 +91,16 @@ def test_parameterized_search(clients):
     assert clients["manager"].ok("GET","/products")
 
 
-def test_inventory_delta_and_reserved_protection(clients,business):
+def test_inventory_delta_retains_reservations_and_rejects_negative_stock(clients,business):
     product,_,stock=business
-    pid,_=product(stock=10,reserved=4)
+    pid,value=product(stock=10,reserved=4)
     clients["inventory"].ok("POST",f"/inventory/{pid}/adjust",{"delta":-6,"reorder_point":3})
     assert stock(pid)["on_hand_qty"]==4 and stock(pid)["reserved_qty"]==4
+    clients["inventory"].ok("POST",f"/inventory/{pid}/adjust",{"delta":-4,"reorder_point":3})
+    item=clients["manager"].ok("GET","/products?q="+value["product_code"])[0]
+    assert item["on_hand_qty"]==0 and item["reserved_qty"]==4 and item["available_qty"]==0
     check_error(clients["inventory"].request("POST",f"/inventory/{pid}/adjust",{"delta":-1,"reorder_point":3}),409,"BUSINESS_RULE")
-    assert stock(pid)["on_hand_qty"]==4
+    assert stock(pid)["on_hand_qty"]==0 and stock(pid)["reserved_qty"]==4
 
 
 def test_missing_inventory_creation(clients,business,app):

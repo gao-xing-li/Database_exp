@@ -63,7 +63,7 @@ INSERT @invalid VALUES
     (N'数量为空', @p, NULL, N'测试', 2, NULL, 53102),
     (N'原因为空', @p, 2, N'  ', 2, NULL, 53103),
     (N'员工不存在', @p, 2, N'测试', -1, NULL, 53104),
-    (N'库存不得少于预留', @p, -6, N'测试', 2, NULL, 53105),
+    (N'实际库存不得小于零', @p, -9, N'测试', 2, NULL, 53105),
     (N'整数库存上限', @p, 2147483647, N'测试', 2, NULL, 53105),
     (N'负警戒值', @p, 2, N'测试', 2, -1, 53106);
 DECLARE @scenario nvarchar(60), @product_id int, @delta int, @reason nvarchar(200),
@@ -90,6 +90,20 @@ IF @@TRANCOUNT <> 0 OR SESSION_CONTEXT(N'inventory_audit') IS NOT NULL
    OR @before_count <> (SELECT COUNT(*) FROM dbo.InventoryAudit WHERE product_id = @p)
    OR NOT EXISTS (SELECT 1 FROM dbo.Inventory WHERE product_id = @p AND on_hand_qty = 8 AND reserved_qty = 3 AND reorder_point = 12)
     THROW 53990, N'失败后库存、流水、事务或上下文异常。', 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC dbo.AdjustInventory @p, -8, N'盘点后实际库存为零', 2;
+    IF NOT EXISTS (SELECT 1 FROM dbo.vw_InventoryStatus WHERE product_id = @p AND on_hand_qty = 0
+                   AND reserved_qty = 3 AND available_qty = 0 AND stock_status = 'RESERVATION_SHORTAGE')
+       OR ISNULL(dbo.RestockQuantity(@p, DEFAULT), -1) <> 15
+        THROW 53990, N'库存可调至零，预留应保留，建议补货量应包含预留缺口。', 1;
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
 
 -- 用真实触发器演练 A 的来源传递，销售存储过程的正式联测由 A 合并后补齐。
 BEGIN TRY

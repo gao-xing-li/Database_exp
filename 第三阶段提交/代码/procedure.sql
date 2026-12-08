@@ -83,9 +83,9 @@ BEGIN
         OUTPUT inserted.product_id, inserted.on_hand_qty, inserted.reserved_qty,
                inserted.reorder_point, inserted.updated_at INTO @stock
         WHERE product_id = @product_id
-          AND CONVERT(bigint, on_hand_qty) + @delta BETWEEN reserved_qty AND 2147483647;
+          AND CONVERT(bigint, on_hand_qty) + @delta BETWEEN 0 AND 2147483647;
         IF @@ROWCOUNT <> 1
-            THROW 53105, N'调整后库存不能少于预留库存或超出范围。', 1;
+            THROW 53105, N'调整后实际库存必须在 0 至 2147483647 之间。', 1;
         EXEC dbo.SetInventoryAuditContext;
         IF @own_transaction = 1 COMMIT TRANSACTION;
         SELECT *, @adjustment_id AS adjustment_id FROM @stock;
