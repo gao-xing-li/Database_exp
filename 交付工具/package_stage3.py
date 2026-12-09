@@ -26,7 +26,7 @@ KEEP = (
     "第六周业务产出/migration.sql",
     *(STAGE + f for f in ("README.md", "A侧交接.md", "设计与交接.md", "ai_log.md",
                           "isolated_store.py", "prepare_stage3.py", "打开A侧验收.py")),
-    REPORT + "README.md", REPORT + "main.tex", REPORT + "slides_a_3.html",
+    REPORT + "README.md", REPORT + "main.tex",
     STAGE + "结果/2026-12-06_预购隔离联测.txt",
     STAGE + "结果/2026-12-06_正式A库预购流水.txt",
     *(WEB + f for f in ("run.py", "config.example.json", "requirements.txt", "requirements-browser.txt",
