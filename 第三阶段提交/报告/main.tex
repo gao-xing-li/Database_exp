@@ -188,7 +188,7 @@
 
 \begin{enumerate}
   \item \textbf{登记标价与成交单价分列存储}：草稿阶段在 \code{SalesOrderItem.unit_price} 锁定当时目录价；结账时将含会员折扣的实际成交单价写入新增列 \code{paid_unit_price}，而非覆盖原单价。这样既能防止目录调价影响历史订单对账，也能在详情页直观展示“原价---会员优惠---实收”三项数值。
-  \item \textbf{通过 \code{SESSION_CONTEXT} 传递审计来源}：SQL Server 触发器无法直接接收调用方参数。若只靠触发器本身，无法区分一次 \code{Inventory} 变更来自现货销售、补货入库还是手工盘点。本系统约定所有业务过程在改库存前调用 \code{SetInventoryAuditContext} 写入 JSON 上下文（含 \code{business_type}、\code{source_id}、\code{employee_id} 与 \code{reason}），触发器据此落账；无上下文的直接 SQL 修改自动归类为 \code{DIRECT} 并记录 \code{ORIGINAL_LOGIN()}。
+  \item \textbf{通过 \code{SESSION_CONTEXT} 传递审计来源}：SQL Server 触发器无法直接接收调用方参数。若只靠触发器本身，无法区分一次 \code{Inventory} 变更来自现货销售、补货入库还是手工盘点。现货结账、普通补货入库和手工调整调用 \code{SetInventoryAuditContext} 写入审计上下文。预购到货、提货及释放预留则由 \code{WebPresaleStock} 直接写入同一会话键 \code{inventory_audit}。两条路径共用库存审计触发器，按业务类型、来源单号及经办员工落账。无上下文的直接 SQL 修改归入 \code{DIRECT}，并记录 \code{ORIGINAL_LOGIN()}。
   \item \textbf{结账与补货过程统一商品加锁顺序}：所有涉及库存修改的过程（现货结账、手工调整、整单补货）均遵守相同锁序：跨商品按 \code{product_id} 升序逐项处理，单商品内先以 \code{UPDLOCK, HOLDLOCK, ROWLOCK} 锁 \code{Product} 再锁 \code{Inventory}。由此消除这些过程因商品锁顺序相反而产生的循环等待。
   \item \textbf{补货过程兼容独立调用与外层暂停事务}：为支持第 13 周双会话观察未提交补货对其他会话的影响，\code{ReceiveRestock} 在入口检查 \code{@@TRANCOUNT}：独立调用时自行开启并提交事务；若外层已开启显式事务，则仅设置保存点（\code{SAVE TRANSACTION}），把最终提交或回滚权交给外层实验会话。
 \end{enumerate}
@@ -201,7 +201,7 @@
 
 \subsubsection{销售计价与统计对象}
 
-销售侧由 \code{function.sql} 与 \code{procedure.sql} 提供三个核心对象：\code{SaleQuote}、\code{ProductSales} 与 \code{SalesStatistics}。其中会员九五折计价规则采用“先对单件价格四舍五入到分，再乘数量”的口径，确保明细行单价与订单总额之间不存在分位尾差。以基线订单 \code{W13-S-PQ}（P 标价 12.50 元买 2 件，Q 标价 20.00 元买 1 件）为例：P 折后单价为 $\text{ROUND}(12.50 \times 0.95, 2) = 11.88$ 元（2 件计 23.76 元），Q 折后单价为 $19.00$ 元，全单实收 $42.76$ 元、优惠 $2.24$ 元，与原价 $45.00$ 元精确核对。\code{SalesStatistics(@first, @last)} 接收起止日期并返回两个结果集（整单汇总与逐商品汇总），统计 \code{order_status='COMPLETED'} 的实收记录，涵盖现货及已提货的预售成交；当日期为空或起始晚于截止时抛出错误 \code{53210}。
+销售侧由 \code{function.sql} 与 \code{procedure.sql} 提供三个核心对象：\code{SaleQuote}、\code{ProductSales} 与 \code{SalesStatistics}。其中会员九五折计价规则采用“先对单件价格四舍五入到分，再乘数量”的口径，确保明细行单价与订单总额之间不存在分位尾差。以基线订单 \code{W13-S-PQ}（P 买 2 件，订单登记单价 12.50 元；Q 买 1 件，订单登记单价 20.00 元）为例：P 折后单价为 $\text{ROUND}(12.50 \times 0.95, 2) = 11.88$ 元（2 件计 23.76 元），Q 折后单价为 $19.00$ 元，全单实收 $42.76$ 元、优惠 $2.24$ 元，与原价 $45.00$ 元精确核对。\code{SalesStatistics(@first, @last)} 接收起止日期并返回两个结果集（整单汇总与逐商品汇总），统计 \code{order_status='COMPLETED'} 的实收记录，涵盖现货及已提货的预售成交；当日期为空或起始晚于截止时抛出错误 \code{53210}。
 
 \subsubsection{库存调整与建议补货量对象}
 
@@ -229,7 +229,7 @@ END;
 
 \subsubsection{第 10 周正反例实测与网页核验}
 
-表~\ref{tab:w10_results} 汇总了销售组（A 专用库店员角色）与库存组（B 专用库 SSMS）在第 10 周的正反例实测结果。盘亏造成预留缺口是 12 月 8 日修订规则补充的用例，真实业务流程仍待复验。图~\ref{fig:w10_web} 展示了 Chrome 工作台在 2026-12-01 的实测界面：当日共成交 2 单、5 件、实收 66.52 元，订单 \code{W13-S-PQ} 实收 42.76 元、会员优惠 2.24 元，与 SQL 过程返回值逐项吻合。
+表~\ref{tab:w10_results} 汇总了销售组（A 专用库店员角色）与库存组（B 专用库 SSMS）在第 10 周的正反例实测结果。12 月 9 日在 Chrome 工作台复验了盘亏、补货和提货流程：仓管将实际量从 6 件调到 2 件，原有 6 件预留得到保留，可售量为 0。补货和成交结果见第~\ref{sec:shortage_check}~节。图~\ref{fig:w10_web} 展示了 Chrome 工作台在 2026-12-01 的实测界面：当日共成交 2 单、5 件、实收 66.52 元，订单 \code{W13-S-PQ} 实收 42.76 元、会员优惠 2.24 元，与 SQL 过程返回值逐项吻合。
 
 \begin{table}[!htbp]
   \centering
@@ -510,9 +510,11 @@ SQL Server 死锁监视器检测到循环等待后，终止优先级较低的会
   \item \textbf{收银员尾款核销提货（\code{WebPickupPresale}）与逾期释放（\code{WebExpirePresales}）}：提货时扣除已交订金仅收尾款，同步扣减 \code{on_hand_qty} 与 \code{reserved_qty}，生成已完成预售订单并计入当日销售日报；超过提货截止时间未取货的预订自动释放 \code{reserved_qty} 回流现货。
 \end{enumerate}
 
-\subsection{预购库存变化与第三阶段审计}
+\subsection{预购库存变化与第三阶段审计}\label{sec:shortage_check}
 
 实际库存低于预留时，可售量按零计算，商品目录和相关未提货预订显示等待补货。收银员办理提货时，过程在成交前锁定库存并检查预留是否补足。补齐预留后，仍在期限内的预订恢复可提货，取消或逾期仍可以释放预留。
+
+12 月 9 日，在独立的 SQL Server 验收库上通过门店工作台复验了同一笔预订。两名会员分别订 1 件和 5 件，仓管收齐 6 件后盘亏 4 件。会员页显示“等待补货”，收银员办理其中 1 件的提货请求返回 HTTP 409，数据库中该预订的成交单数为 0。仓管申请补 4 件，店长确认采购，仓管整单入库后，原预订恢复可提货。收银员收取尾款 60 元，加上订金 20 元，成交 80 元。数据库中，在手量与预留量依次为 6/6、2/6、6/6、5/5，分别对应预购收货、盘亏、普通补货和提货四条流水。
 
 预购所有库存变动统一收口在 \code{WebPresaleStock} 存储过程中。该过程在修改 \code{dbo.Inventory} 前按第三阶段合同写入 \code{SESSION_CONTEXT(N'inventory_audit')}，将到货留货记为 \code{PRESALE_RECEIVE}、提货核销记为 \code{PRESALE_PICKUP}、取消或逾期释放记为 \code{PRESALE_RELEASE}，由第三阶段审计触发器 \code{TR_Inventory_Audit} 记录库存前后值与来源：
 
@@ -640,7 +642,7 @@ END;
 
 \subsection{阶段完成情况与第四阶段衔接}
 
-截至提交前，第 10--13 周要求的全部数据库程序对象、触发器、窗口查询、分类递归查询、两项业务事务及九组并发实验均在真实 SQL Server 环境下完成实测并通过回归（Web 接口与密码回归 34 项全通，SQL Server 九组并发与两侧业务回归全通），同时补充交付了四角色联动的预购全流程与库存预留审计闭环。
+截至提交前，第 10--13 周要求的全部数据库程序对象、触发器、窗口查询、分类递归查询、两项业务事务及九组并发实验均在真实 SQL Server 环境下完成实测并通过回归（当前版本的 Web 接口与密码工具回归 37 项全部通过；12 月 3 日的 SQL Server 联合重放通过九组并发及销售、库存两侧业务回归），同时补充交付了四角色联动的预购全流程与库存预留审计闭环。
 
 在面向第四阶段的衔接方面，第 12 周实现的 \code{ReceiveRestock} 完整保留了补货单头、明细与数量映射，\code{RestockQuantity} 提供了当前可售缺口测算基础，\code{SalesStatistics} 与 \code{vw_ProductSalesSummary} 提供了统一的实收销量口径，后续引入销量预测模型生成建议补货单时可直接复用现有入库事务与审计体系。
 
