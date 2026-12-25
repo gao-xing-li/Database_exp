@@ -1,0 +1,9 @@
+experiments/第四阶段/**/raw.json -text
+experiments/第四阶段/**/*.csv -text
+analytics/**/*.sql text eol=lf
+analytics/**/*.tsv text eol=lf
+scripts/stage4/*.sql text eol=lf
+database/restock/prediction_restock.sql text eol=lf
+database/restock/restock_schema.sql text eol=lf
+experiments/第四阶段/**/*.sql text eol=lf
+tests/prediction/*.sql text eol=lf

@@ -1,4 +1,0 @@
-raw.json -text
-*.csv -text
-*.sql text eol=lf
-*.tsv text eol=lf
