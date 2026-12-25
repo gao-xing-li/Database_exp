@@ -1,8 +1,11 @@
-# 单门店周边店 · 第 14–15 周复现入口
+# 单门店周边店 · 第四阶段实验
 
-接手后两周请先看[第 16–17 周交接说明](第16-17周交接.md)，也可下载[一页 Word 版](第16-17周交接.docx)。演示时可直接打开 [SSMS 原始截图及对应 SQL](实机复现/README.md)。
+**第 14–17 周两条流程已在独立 SQL Server 副本复现。** [阶段报告](第四阶段实验报告.md) · [展示顺序](实机复现/README.md#课堂展示顺序) · [预测与普通补货](#预测与普通补货) · [设计与交接](第16-17周交接.md) · [任务书](../docs/课程要求/第14-17周/) · [小组分工](../docs/小组分工.md) · [AI 辅助记录](ai_log.md)
 
-**首次建库请完整检出 `预购功能增加` 分支的同一版本。** 单独下载第四阶段目录可以查阅两轮 SQL、人工判断和 CSV，但建库还需要前三阶段的 20 份 SQL。已有专用库时可以直接复查。下文命令均从仓库根目录执行。
+请使用包含本次更新的完整仓库。建库读取前三阶段的 20 份 SQL。下文命令均在仓库根目录用 PowerShell 执行。第 14–15 周可按原环境复验，要完成四周请先安装[预测依赖](requirements.txt)。
+
+- 首次复现按[新建独立副本](#运行环境与新建独立副本)操作。保留通过复验的基线库，另选 `STAGE4_ID` 建开发库，供第 16–17 周预测写回和补货测试使用。
+- 已有基线库时直接[只读复查](#已有实验库时复查)。补货会改变实时库存，入库后的开发库不能用原库存快照验收。
 
 ## 前期依赖与执行顺序
 
@@ -22,10 +25,11 @@
 
 ## 已有实验库时复查
 
-本机已建好 `AnimeGoodsStoreDB_Week6_Stage4_1224R002`。下列命令只读专用库，临时重导后与已保存文件比较。换机首次建库请先看下方环境与安装步骤。
+在当前终端指定已有基线库的 8 位后缀。示例 `1224R002` 来自[组员的实机记录](实机复现/README.md)，请替换为本机实际值。复查只读数据库，临时重导后与已保存文件比较。
 
 ```powershell
-$py = '.\.conda-env\python.exe'
+$py = 'python'  # 使用已安装 pyodbc 的 Python 3.12
+$env:STAGE4_ID = '1224R002'
 & $py .\第四阶段提交\verify.py
 ```
 
@@ -41,7 +45,7 @@ $py = '.\.conda-env\python.exe'
 
 ## 运行环境与新建独立副本
 
-实测为 Windows 本机默认实例，SQL Server 2025 Express 17.0.1000.7，兼容级别 170，Windows 集成身份，ODBC Driver 18，Python 3.12.15 与 pyodbc 5.3.0。上面的 `$py` 指向本机环境。换机可令 `$py = 'python'`，在已有 Python 3.12 环境运行 `& $py -m pip install pyodbc==5.3.0`，并准备好本机 SQL Server 与驱动。初始化需要建库和部署对象权限。查询复验使用可模拟库内 Stage4Reader 的身份。没有写入任何服务器登录、口令或 Web 配置。
+组员实测环境为 Windows 本机默认实例，SQL Server 2025 Express 17.0.1000.7，兼容级别 170，Windows 集成身份，ODBC Driver 18，Python 3.12.15 与 pyodbc 5.3.0。换机先准备本机 SQL Server 与驱动，在 Python 3.12 环境运行 `python -m pip install pyodbc==5.3.0`。初始化需要建库和部署对象权限。查询复验使用可模拟库内 Stage4Reader 的身份。没有写入任何服务器登录、口令或 Web 配置。
 
 已有库会拒绝重新初始化。首次在空环境安装可使用默认库名，重复实验时设置尚未使用的 8 位英文字母或数字后缀。后续复查该副本时，仍需在当前 PowerShell 窗口设置相同的 `STAGE4_ID`。
 
@@ -88,4 +92,81 @@ $run = "output/第四阶段/生成-$(Get-Date -Format yyyyMMdd-HHmmss)"
 
 新回答不会自动执行。先按[核对表](第14周/逐题核对.md)检查表名、列名、连接键、日期、状态、聚合和返回顺序。只复验只读查询。对新一轮，可在副本里用 SSMS 执行 `EXECUTE AS USER='Stage4Reader';`，再单独执行已检查的查询，最后运行 `REVERT;` 或断开该连接。比较结果时以[独立计算](第14周/reference.py)为准。[已归档重放入口](第14周/replay.py)使用固定摘要，不接受未检查的模型输出。
 
-第 16、17 周的预测与补货改造未在本次执行。交接时保留当前数据版本、训练和测试边界、日历与可售库存字段。
+## 预测与普通补货
+
+2026-12-25 使用本机 SQL Server 2025 Express 17.0.1165.4、ODBC Driver 18、Windows 集成身份、Python 3.13.7、pyodbc 5.3.0 和 scikit-learn 1.8.0。全程无需启动 Web。模拟业务日是 2026-12-24，运行时间和收货审计保留本机实际时刻。
+
+```text
+prepare.py → 第15周/calendar.sql、history.sql、presale.sql
+           → feature_dataset.sql → Stage4DailySales、Stage4Calendar、Stage4Stock
+           → verify.py → 第14周/replay.py、参考答案核对 + 第15周/export.py、六份 CSV 对账
+第16周/train_predict.py → features.py 按商品构造历史窗口 → forecast.py 回测、重新拟合
+           → prediction_run、prediction_evaluation、prediction_result
+第17周/demo.sql → 选整批 → 仓管申请 → 店长审批 → 结束采购 → 整单验收
+           → 采购单、库存、审计、restock_feedback → Stage4RestockTrace
+```
+
+**从空库开始。** 在同一 PowerShell 终端中操作。后缀示例均为 8 位字母数字，换成未用值。已有通过复验的基线时，设好 `STAGE4_BASE_ID` 后跳过第一次建库。新机器可按下列方式准备 Python 环境。本机已配置 `第四阶段提交/.venv`，复用了系统的科学计算库，直接设 `$py` 即可。
+
+```powershell
+python -m venv 第四阶段提交/.venv
+$py = '.\第四阶段提交\.venv\Scripts\python.exe'
+& $py -m pip install -r 第四阶段提交/requirements.txt
+if ($LASTEXITCODE) { throw '依赖安装失败' }
+```
+
+```powershell
+$py = '.\第四阶段提交\.venv\Scripts\python.exe'
+$env:PYTHONUTF8 = '1'
+function Invoke-StageFourPython {
+    & $py -B @args
+    if ($LASTEXITCODE) { throw "执行失败，停止后续步骤 $args" }
+}
+function New-StageFourSample([string]$Suffix) {
+    $env:STAGE4_ID = $Suffix
+    $env:STAGE4_WRITE_DB = ''
+    Invoke-StageFourPython 第四阶段提交/prepare.py
+    Invoke-StageFourPython 第四阶段提交/verify.py
+}
+$env:STAGE4_BASE_ID = 'W16REF01'
+New-StageFourSample $env:STAGE4_BASE_ID
+New-StageFourSample 'W16DEV01'
+```
+
+**写入开发库。** 核对第二次建库的 READY 行，独立填入完整库名。避免把基线当开发库。新入口检查三个变量及实际连接库名。第 16 周只安装一次。连续两轮训练各自有新编号。只做一次训练也可以演示。
+
+```powershell
+$env:STAGE4_WRITE_DB = 'AnimeGoodsStoreDB_Week6_Stage4_W16DEV01'
+Invoke-StageFourPython 第四阶段提交/dev_db.py install 16
+Invoke-StageFourPython 第四阶段提交/第16周/train_predict.py
+Invoke-StageFourPython 第四阶段提交/第16周/train_predict.py
+Invoke-StageFourPython 第四阶段提交/dev_db.py install 17
+Invoke-StageFourPython 第四阶段提交/dev_db.py demo
+```
+
+输出写入仓库下的 `output/第四阶段/` 新目录。末组 `demo_result = PASS` 时应见 P004 入库 4 件，实存 4 到 8。演示分笔提交，重复执行会拒绝重置。若意外中断，先按单号查现场，完整重演另建副本。请通过 [dev_db.py](dev_db.py) 安装，不能在任意库直接整份执行带 GO 的部署脚本。
+
+**只读查看。** [第 16 周的四份 CSV](第16周/结果/)和[第 17 周的演示结果](第17周/结果/demo.json)可直接打开。用 SSMS 选中演示库执行[测试集与输出](第16周/测试/查看预测.sql)、[预测批次](实机复现/05-prediction.sql)和[补货追溯](实机复现/06-restock.sql)。无需重新训练。重导已有运行见[第 16 周](第16周/README.md)，过程、错误号和业务规则见[第 17 周](第17周/README.md)。
+
+## 自动化测试
+
+离线测试不连数据库。两套集成测试会主动制造错误、改库存或插入单据，分别使用新的测试副本，沿用上面的 PowerShell 函数及基线设置。新库的完整名称须与 READY 行一致。第 17 周测试从空的预测表自行开始训练。
+
+```powershell
+Invoke-StageFourPython -m unittest discover -s 第四阶段提交/第16周/测试 -v
+New-StageFourSample 'W16TST01'
+$env:STAGE4_WRITE_DB = 'AnimeGoodsStoreDB_Week6_Stage4_W16TST01'
+Invoke-StageFourPython 第四阶段提交/dev_db.py install 16
+Invoke-StageFourPython 第四阶段提交/第16周/测试/integration.py --test-id W16TST01
+New-StageFourSample 'W17TST01'
+$env:STAGE4_WRITE_DB = 'AnimeGoodsStoreDB_Week6_Stage4_W17TST01'
+Invoke-StageFourPython 第四阶段提交/dev_db.py install 16
+Invoke-StageFourPython 第四阶段提交/dev_db.py install 17
+Invoke-StageFourPython 第四阶段提交/第17周/测试/integration.py --test-id W17TST01
+```
+
+[预测测试摘录](第16周/结果/集成测试摘录.txt)保留成功及失败批次。[采购测试摘录](第17周/结果/集成测试摘录.txt)保留双会话返回值、注入错误和前后对账。摘录省略机器路径、反复打印的指标与逐款预测。测试后在同一测试库执行[回滚核对](实机复现/07-rollback.sql)。
+
+## 学期代码索引
+
+完整项目保留原目录，以前文建库表定位依赖。第三阶段的 [procedure.sql](../第三阶段提交/代码/procedure.sql)、[function.sql](../第三阶段提交/代码/function.sql)、[trigger.sql](../第三阶段提交/代码/trigger.sql)、[window_query.sql](../第三阶段提交/代码/window_query.sql)、[recursive_query.sql](../第三阶段提交/代码/recursive_query.sql)、[order_transaction.sql](../第三阶段提交/代码/order_transaction.sql)、[restock_transaction.sql](../第三阶段提交/代码/restock_transaction.sql) 及[双会话锁等待、隔离与死锁脚本](../第三阶段提交/代码/第13周并发/)保留在原处。窗口查询和第 13 周并发演示不属于第四阶段建库步骤。第四阶段仅通过[新补货过程](第17周/restock_transaction.sql)处理预测单。

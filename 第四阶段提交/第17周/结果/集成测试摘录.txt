@@ -1,0 +1,20 @@
+测试夹具，独立副本 AnimeGoodsStoreDB_Week6_Stage4_D25TST02
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=1 RUNNING
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=1 SUCCESS
+PASS 选批、同刻决胜、排除 失败、执行中、日期错、版本错、缺一款、缺一日 和全无效
+并发申请 (SPID, 错误号) [(53, 0), (54, 0)]
+PASS 盘亏、下架、逾期、未知、晚到与有效在途 3→0，实存 0→3，净需求 9 不变
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=8 RUNNING
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=8 SUCCESS
+并发审批 (SPID, 错误号) [(53, 54706), (54, 0)]
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=9 RUNNING
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=9 SUCCESS
+申请与结束采购 (SPID, 错误号) [(53, 54703), (54, 0)]
+PASS 跨批 1 → 8 → 9，仅 P003、P004 下单，采购结束 ('2026-12-25T20:38:49.6413385', 3)
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=10 RUNNING
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST02 run_id=10 SUCCESS
+PASS 注入 54811，purchase_id=150089，回滚前基线与回滚后均为 ('ORDERED', None, None, 4, 0, 4, 0, 0, 0)，已另记失败反馈
+PASS 唯一收货及原批追溯 150089 (8, 4, 4, 4, 4, 8, 0, 0, 'SUCCESS')
+并发验收 (SPID, 错误号) [(53, 0), (54, 54719)]
+PASS 唯一收货及原批追溯 150088 (1, 3, 9, 9, 3, 12, 0, 0, 'SUCCESS')
+PASS 第17周单据、在途、审批、回滚、双会话和追溯 AnimeGoodsStoreDB_Week6_Stage4_D25TST02

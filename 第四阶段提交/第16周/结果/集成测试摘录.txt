@@ -1,0 +1,13 @@
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=1 RUNNING
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=2 RUNNING
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=3 RUNNING
+3 {'status': 'FAILED', 'finished_at': datetime.datetime(2026, 12, 25, 20, 37, 14, 898735), 'error_message': '预测发布失败，ProgrammingError SQLSTATE 42000，SQL 54612 商品结果不完整或库存快照不符', 'train_rows': None, 'refit_rows': None, 'evaluated': 0, 'predicted': 0}
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=3 FAILED
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=4 RUNNING
+4 {'status': 'FAILED', 'finished_at': datetime.datetime(2026, 12, 25, 20, 37, 15, 33546), 'error_message': '预测发布失败，商品 5 非在售或库存档案异常', 'train_rows': None, 'refit_rows': None, 'evaluated': 0, 'predicted': 0}
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=4 FAILED
+1 {'status': 'SUCCESS', 'finished_at': datetime.datetime(2026, 12, 25, 20, 37, 14, 661895), 'error_message': None, 'train_rows': 390, 'refit_rows': 498, 'evaluated': 108, 'predicted': 6}
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=1 SUCCESS
+2 {'status': 'SUCCESS', 'finished_at': datetime.datetime(2026, 12, 25, 20, 37, 14, 766372), 'error_message': None, 'train_rows': 390, 'refit_rows': 498, 'evaluated': 108, 'predicted': 6}
+DB=AnimeGoodsStoreDB_Week6_Stage4_D25TST01 run_id=2 SUCCESS
+PASS AnimeGoodsStoreDB_Week6_Stage4_D25TST01 重跑、回测、缺结果及商品下架回滚

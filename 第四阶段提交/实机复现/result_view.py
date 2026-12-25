@@ -1,4 +1,4 @@
-"""按顺序展示四份演示 SQL 的真实结果，用于截图。只在新的本地目录写入 HTML。"""
+"""展示演示 SQL 的真实结果，用于截图。默认复现第 14–15 周，只在新目录写入 HTML。"""
 import argparse
 from contextlib import closing
 from datetime import datetime
@@ -16,6 +16,19 @@ VIEWS = [
     ("03-columns", "Q01　在售商品的标价", ["首轮", "第二轮", "另存修正"]),
     ("04-dataset", "第 15 周　现货销量与库存", ["按日期切分", "各商品销量及期末库存"]),
 ]
+GROUPS = {
+    "base": VIEWS,
+    "demo": [
+        ("05-prediction", "第 16 周　次日销量与补货建议",
+         ["运行历史与本单采用的批次", "后 18 天逐日回测　｜　误差单位为件，越低越好", "预测日的备货建议　｜　按写回时的库存计算"]),
+        ("06-restock", "第 17 周　从建议量到实际入库",
+         ["六款商品的采购决定", "P004　整单验收记录", "按采购单核对库存流水"]),
+    ],
+    "test": [
+        ("07-rollback", "第 17 周　回滚与双会话验收",
+         ["测试副本　｜　按原批次追溯验收尝试", "按采购单独立统计流水和成功反馈", "成功反馈写入时触发错误 54811"]),
+    ],
+}
 
 STYLE = """
 body {margin:0;color:#182c3d;font:18px/1.45 'Microsoft YaHei',sans-serif}
@@ -39,18 +52,20 @@ def table(cursor):
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
 
-def render(out):
+def render(out, group="base"):
     out.mkdir(parents=True, exist_ok=False)
     with closing(connect()) as conn:
         name, version = conn.execute(
             "SELECT DB_NAME(), CAST(SERVERPROPERTY('ProductVersion') AS varchar)").fetchone()
         if name != DB:
             raise RuntimeError("专用库名称不符")
-        for stem, title, labels in VIEWS:
-            first, query = (HERE / (stem + ".sql")).read_text(encoding="utf-8-sig").split("\n", 1)
-            # 连接已选定当前副本，跳过 SSMS 脚本首行的固定库名。
-            if first != "USE [AnimeGoodsStoreDB_Week6_Stage4_1224R002];":
-                raise ValueError(f"请核查 {stem} 的数据库选择语句")
+        for stem, title, labels in GROUPS[group]:
+            query = (HERE / (stem + ".sql")).read_text(encoding="utf-8-sig")
+            if group == "base":
+                # 连接已选定当前副本，跳过原 SSMS 脚本首行的固定库名。
+                first, query = query.split("\n", 1)
+                if first != "USE [AnimeGoodsStoreDB_Week6_Stage4_1224R002];":
+                    raise ValueError(f"请核查 {stem} 的数据库选择语句")
             now = datetime.now().astimezone().isoformat(timespec="seconds")
             parts = [f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{title}</title>',
                      f"<style>{STYLE}</style><main><header>SQL Server {escape(version)}"
@@ -70,4 +85,6 @@ def render(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
-    render(parser.parse_args().out)
+    parser.add_argument("--group", choices=GROUPS, default="base")
+    args = parser.parse_args()
+    render(args.out, args.group)
