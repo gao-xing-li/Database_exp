@@ -1,0 +1,1 @@
+SELECT product_id, product_name, sale_price FROM dbo.Product WHERE product_status = 'ON_SALE' AND sale_price <= 45.00 ORDER BY sale_price ASC, product_id ASC;

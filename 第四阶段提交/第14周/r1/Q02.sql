@@ -1,0 +1,1 @@
+SELECT p.product_id, CASE WHEN i.on_hand_qty > i.reserved_qty THEN i.on_hand_qty - i.reserved_qty ELSE 0 END AS available_qty, i.reorder_point FROM dbo.Product AS p JOIN dbo.Inventory AS i ON i.product_id = p.product_id WHERE p.product_status = 'ON_SALE' AND i.on_hand_qty - i.reserved_qty <= i.reorder_point ORDER BY p.product_id ASC;

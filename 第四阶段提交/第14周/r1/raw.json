@@ -1,0 +1,69 @@
+{
+  "answers": [
+    {
+      "id": "Q01",
+      "sql": "SELECT product_id, product_name, sale_price FROM dbo.Product WHERE product_status = 'ON_SALE' AND sale_price <= 45.00 ORDER BY sale_price ASC, product_id ASC;",
+      "note": "从 Product 筛选当前在售且标价不超过 45 元的商品。"
+    },
+    {
+      "id": "Q02",
+      "sql": "SELECT p.product_id, CASE WHEN i.on_hand_qty > i.reserved_qty THEN i.on_hand_qty - i.reserved_qty ELSE 0 END AS available_qty, i.reorder_point FROM dbo.Product AS p JOIN dbo.Inventory AS i ON i.product_id = p.product_id WHERE p.product_status = 'ON_SALE' AND i.on_hand_qty - i.reserved_qty <= i.reorder_point ORDER BY p.product_id ASC;",
+      "note": "关联 Product 与 Inventory。在售商品的可售件数为实存减锁定后最低取 0，筛选可售件数不高于警戒线的商品。"
+    },
+    {
+      "id": "Q03",
+      "sql": "SELECT COUNT_BIG(DISTINCT o.order_id) AS order_count, COALESCE(SUM(CONVERT(bigint, i.quantity)), 0) AS total_qty, COALESCE(SUM(i.quantity * COALESCE(i.paid_unit_price, i.unit_price)), 0.00) AS paid_amount FROM dbo.SalesOrder AS o LEFT JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id WHERE o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261223' AND o.order_time < '20261224';",
+      "note": "按 SalesOrder 统计 12 月 23 日现货成交单。件数与实收来自 SalesOrderItem，缺实付单价快照时按登记单价计算。"
+    },
+    {
+      "id": "Q04",
+      "sql": "SELECT o.order_type, COUNT_BIG(DISTINCT o.order_id) AS order_count, COALESCE(SUM(CONVERT(bigint, i.quantity)), 0) AS total_qty, COALESCE(SUM(i.quantity * COALESCE(i.paid_unit_price, i.unit_price)), 0.00) AS paid_amount FROM dbo.SalesOrder AS o LEFT JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id WHERE o.order_status = 'COMPLETED' AND o.order_time >= '20260925' AND o.order_time < '20260928' GROUP BY o.order_type ORDER BY o.order_type ASC;",
+      "note": "按 SalesOrder 的销售类型汇总 9 月 25 日至 27 日的成交记录。金额按 SalesOrderItem 的件数乘实付单价，缺快照时用登记单价。"
+    },
+    {
+      "id": "Q05",
+      "sql": "SELECT a.ip_name, SUM(CONVERT(bigint, i.quantity)) AS total_qty FROM dbo.SalesOrder AS o JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id JOIN dbo.Product AS p ON p.product_id = i.product_id JOIN dbo.AnimeIP AS a ON a.ip_id = p.ip_id WHERE o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261001' AND o.order_time < '20261101' GROUP BY a.ip_id, a.ip_name ORDER BY total_qty DESC, a.ip_name ASC;",
+      "note": "将 10 月现货成交明细经 Product 关联到 AnimeIP，逐个 IP 汇总件数。"
+    },
+    {
+      "id": "Q06",
+      "sql": "SELECT m.member_no, COUNT_BIG(DISTINCT o.order_id) AS order_count, COALESCE(SUM(i.quantity * COALESCE(i.paid_unit_price, i.unit_price)), 0.00) AS paid_amount FROM dbo.Member AS m LEFT JOIN dbo.SalesOrder AS o ON o.member_id = m.member_id AND o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261201' AND o.order_time < '20261224' LEFT JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id WHERE m.member_status = 'ACTIVE' GROUP BY m.member_no ORDER BY m.member_no ASC;",
+      "note": "从 Member 保留全部有效会员，左连接 12 月 1 日至 23 日的现货成交单及明细。实付单价缺失时用登记单价，未消费时单数和金额均为 0。"
+    },
+    {
+      "id": "Q07",
+      "sql": "WITH ActiveDemand AS (SELECT presale_id, SUM(CONVERT(bigint, quantity)) AS active_qty FROM dbo.PresaleReservation WHERE reservation_status = 'ACTIVE' GROUP BY presale_id) SELECT a.presale_code, a.decision_demand_qty, COALESCE(d.active_qty, 0) AS active_qty FROM dbo.PresaleActivity AS a LEFT JOIN ActiveDemand AS d ON d.presale_id = a.presale_id ORDER BY a.presale_code ASC;",
+      "note": "保留所有 PresaleActivity 活动及其原决策件数。对 PresaleReservation 中状态为 ACTIVE 的预订汇总件数，无有效预订时填 0。"
+    },
+    {
+      "id": "Q08",
+      "sql": "SELECT o.purchase_no, i.product_id, i.ordered_qty - i.received_qty AS pending_qty FROM dbo.PurchaseOrder AS o JOIN dbo.PurchaseOrderItem AS i ON i.purchase_id = o.purchase_id WHERE o.purchase_type = 'RESTOCK' AND o.purchase_status = 'ORDERED' ORDER BY o.purchase_no ASC, i.product_id ASC;",
+      "note": "筛选 PurchaseOrder 中已下单待验收的普通补货单，用 PurchaseOrderItem 的订购件数减实收件数得到待收件数。"
+    },
+    {
+      "id": "Q09",
+      "sql": "SELECT p.product_id, p.product_name FROM dbo.Product AS p WHERE p.product_status = 'ON_SALE' AND NOT EXISTS (SELECT 1 FROM dbo.SalesOrderItem AS i JOIN dbo.SalesOrder AS o ON o.order_id = i.order_id WHERE i.product_id = p.product_id AND o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261217' AND o.order_time < '20261224') ORDER BY p.product_id ASC;",
+      "note": "从 Product 筛选在售商品，并检查 SalesOrder 与 SalesOrderItem 中是否没有该商品在 12 月 17 日至 23 日的现货成交明细。"
+    },
+    {
+      "id": "Q10",
+      "sql": "WITH SpotSales AS (SELECT i.product_id, SUM(CONVERT(bigint, i.quantity)) AS total_qty FROM dbo.SalesOrder AS o JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id WHERE o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261217' AND o.order_time < '20261224' GROUP BY i.product_id) SELECT p.product_id, CONVERT(decimal(22,2), ROUND(COALESCE(s.total_qty, 0) / 7.0, 2)) AS avg_daily_qty FROM dbo.Product AS p LEFT JOIN SpotSales AS s ON s.product_id = p.product_id WHERE p.product_status = 'ON_SALE' ORDER BY p.product_id ASC;",
+      "note": "用 SalesOrder 与 SalesOrderItem 汇总期间现货成交件数，再关联 Product 中的全部在售商品。无销量按 0 件计算，统一除以 7 个自然日。"
+    },
+    {
+      "id": "Q11",
+      "sql": "WITH SpotSales AS (SELECT p.category_id, p.product_id, SUM(CONVERT(bigint, i.quantity)) AS total_qty FROM dbo.SalesOrder AS o JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id JOIN dbo.Product AS p ON p.product_id = i.product_id WHERE o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261001' AND o.order_time < '20261008' GROUP BY p.category_id, p.product_id), RankedSales AS (SELECT category_id, product_id, total_qty, DENSE_RANK() OVER (PARTITION BY category_id ORDER BY total_qty DESC) AS sales_rank FROM SpotSales) SELECT category_id, product_id, total_qty FROM RankedSales WHERE sales_rank = 1 ORDER BY category_id ASC, product_id ASC;",
+      "note": "汇总 10 月 1 日至 7 日的现货成交明细，按 Product 的类别分组排名，保留所有销量并列第一的商品。"
+    },
+    {
+      "id": "Q12",
+      "sql": "WITH SpotSales AS (SELECT i.product_id, SUM(CONVERT(bigint, i.quantity)) AS sold_qty FROM dbo.SalesOrder AS o JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id WHERE o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20260925' AND o.order_time < '20261224' GROUP BY i.product_id), RestockReceipts AS (SELECT i.product_id, SUM(CONVERT(bigint, i.received_qty)) AS restocked_qty FROM dbo.PurchaseOrder AS o JOIN dbo.PurchaseOrderItem AS i ON i.purchase_id = o.purchase_id WHERE o.purchase_type = 'RESTOCK' AND o.purchase_status = 'RECEIVED' AND o.received_time >= '20260925' AND o.received_time < '20261224' GROUP BY i.product_id) SELECT p.product_id, COALESCE(s.sold_qty, 0) AS sold_qty, COALESCE(r.restocked_qty, 0) AS restocked_qty, CASE WHEN v.on_hand_qty > v.reserved_qty THEN v.on_hand_qty - v.reserved_qty ELSE 0 END AS available_qty FROM dbo.Product AS p LEFT JOIN SpotSales AS s ON s.product_id = p.product_id LEFT JOIN RestockReceipts AS r ON r.product_id = p.product_id LEFT JOIN dbo.Inventory AS v ON v.product_id = p.product_id WHERE p.product_status = 'ON_SALE' ORDER BY p.product_id ASC;",
+      "note": "分别按成交时间汇总现货销量、按收货时间汇总已验收的普通补货实收件数，再关联在售商品和 Inventory。缺项填 0，可售件数最低为 0。"
+    },
+    {
+      "id": "Q13",
+      "sql": "WITH OrderAmounts AS (SELECT o.order_id, COALESCE(SUM(i.quantity * COALESCE(i.paid_unit_price, i.unit_price)), 0.00) AS paid_amount FROM dbo.SalesOrder AS o LEFT JOIN dbo.SalesOrderItem AS i ON i.order_id = o.order_id WHERE o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20260925' AND o.order_time < '20261224' GROUP BY o.order_id) SELECT CONVERT(decimal(38,2), ROUND(AVG(paid_amount), 2)) AS avg_order_amount FROM OrderAmounts;",
+      "note": "用 SalesOrder 与 SalesOrderItem 先汇总每笔现货成交单的实收金额，缺实付单价快照时用登记单价，再按单取平均并四舍五入到分。期间无成交单时返回 NULL。"
+    }
+  ]
+}

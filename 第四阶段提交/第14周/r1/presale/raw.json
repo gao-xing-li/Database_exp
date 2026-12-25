@@ -1,0 +1,14 @@
+{
+  "answers": [
+    {
+      "id": "Q14",
+      "sql": "SELECT reservation_id AS [预订ID], CAST(NULL AS decimal(10,2)) AS [应退金额], deposit_refunded AS [实退金额] FROM dbo.PresaleReservation WHERE reservation_status = 'CANCELLED' ORDER BY reservation_id ASC",
+      "note": "从 PresaleReservation 筛选已取消预订，实退金额取 deposit_refunded。题目未给出订金退款规则，应退金额以 NULL 表示无法确定。"
+    },
+    {
+      "id": "Q15",
+      "sql": "SELECT a.presale_code AS [活动号], i.received_qty AS [实收件数], CAST(NULL AS int) AS [到货时应预留件数], CASE WHEN i.received_qty = 0 THEN 0 ELSE CAST(NULL AS int) END AS [转现货件数] FROM dbo.PurchaseOrder AS p INNER JOIN dbo.PresaleActivity AS a ON a.presale_id = p.presale_id INNER JOIN dbo.PurchaseOrderItem AS i ON i.purchase_id = p.purchase_id AND i.product_id = a.product_id WHERE p.purchase_type = 'PRESALE' AND p.purchase_status = 'RECEIVED' ORDER BY a.presale_code ASC",
+      "note": "关联 PurchaseOrder、PresaleActivity 和 PurchaseOrderItem，取已整单收货的预售采购中活动商品的实收件数。PresaleReservation 缺少预订成立时间和逾期生效时间，当前状态也无法还原收货时的有效预订，因此应预留件数以 NULL 表示。实收为零时转现货为零，其余批次的转现货件数以 NULL 表示。"
+    }
+  ]
+}

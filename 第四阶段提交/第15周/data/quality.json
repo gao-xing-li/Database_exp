@@ -1,0 +1,65 @@
+{
+  "dataset_version": "spot-20261223-v1",
+  "status": "PASS",
+  "products": 6,
+  "partitions": {
+    "feature_dataset": {
+      "start": "2026-09-25",
+      "end": "2026-12-23",
+      "rows": 540,
+      "units": 862,
+      "zero_rows": 207
+    },
+    "train": {
+      "start": "2026-09-25",
+      "end": "2026-12-05",
+      "rows": 432,
+      "units": 728,
+      "zero_rows": 157
+    },
+    "test": {
+      "start": "2026-12-06",
+      "end": "2026-12-23",
+      "rows": 108,
+      "units": 134,
+      "zero_rows": 50
+    }
+  },
+  "included_spot_orders": 359,
+  "excluded_units": {
+    "outside": 6,
+    "PRESALE": 1,
+    "CREATED": 7,
+    "CANCELLED": 8
+  },
+  "calendar_days": {
+    "holiday": 10,
+    "workday": 59,
+    "weekend": 21
+  },
+  "store_units": {
+    "holiday": 184,
+    "workday": 426,
+    "weekend": 252
+  },
+  "store_units_per_day": {
+    "workday": 7.22,
+    "weekend": 12.0,
+    "holiday": 18.4
+  },
+  "audit_rows": 533,
+  "mismatched_product_days": 0,
+  "missing_product_days": 0,
+  "duplicates": 0,
+  "label_nulls": 0,
+  "next_date": "2026-12-24",
+  "max_daily_qty": 10,
+  "sha256": {
+    "calendar.csv": "8991dd62e53f712750762b441343a8312c9e1636f9af7266aa5a98f18c5933e9",
+    "feature_dataset.csv": "79542837ca0e568ad5546930b49753802aad14414434a95077c58c6e35411b3b",
+    "history.csv": "b6c8f0de658f0f2bed848f89788270055f0a5d7a21990b3138fc76d757bd9441",
+    "stock.csv": "d712120bc682e65e4e03721195b14321f3c86ff6d9082776d028a6777e5bb57a",
+    "test.csv": "1468d9a3d54d1cdc95208c40a088d9589b5ba7cfa74580a631b02820f2e61ca1",
+    "train.csv": "feca4f1f69b3e562074586d009c3ee1c0c6372e2659751f6744523d7a681ec65"
+  }
+}

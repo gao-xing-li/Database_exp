@@ -1,0 +1,1 @@
+SELECT p.product_id, p.product_name FROM dbo.Product AS p WHERE p.product_status = 'ON_SALE' AND NOT EXISTS (SELECT 1 FROM dbo.SalesOrderItem AS i JOIN dbo.SalesOrder AS o ON o.order_id = i.order_id WHERE i.product_id = p.product_id AND o.order_type = 'SPOT' AND o.order_status = 'COMPLETED' AND o.order_time >= '20261217' AND o.order_time < '20261224') ORDER BY p.product_id ASC;

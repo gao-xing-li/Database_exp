@@ -1,0 +1,7 @@
+﻿product_id,product_code,product_name,on_hand_qty,reserved_qty,available_qty,reorder_point
+1,P001,甘雨亚克力立牌,7,2,5,5
+2,P002,原神群像徽章套装,28,0,28,4
+3,P003,三月七毛绒玩偶,3,0,3,3
+4,P004,派蒙徽章,4,0,4,5
+5,P005,星穹铁道群像色纸,8,0,8,3
+6,P006,初音未来亚克力挂件,12,0,12,4

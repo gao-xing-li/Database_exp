@@ -1,0 +1,1 @@
+WITH ActiveDemand AS (SELECT presale_id, SUM(CAST(quantity AS bigint)) AS active_qty FROM dbo.PresaleReservation WHERE reservation_status = 'ACTIVE' GROUP BY presale_id) SELECT a.presale_code, a.decision_demand_qty, COALESCE(d.active_qty, 0) AS active_qty FROM dbo.PresaleActivity AS a LEFT JOIN ActiveDemand AS d ON d.presale_id = a.presale_id ORDER BY a.presale_code

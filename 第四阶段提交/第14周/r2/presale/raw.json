@@ -1,0 +1,14 @@
+{
+  "answers": [
+    {
+      "id": "Q14",
+      "sql": "SELECT r.reservation_id AS [预订ID], CASE WHEN r.cancelled_at < a.end_time THEN r.deposit_paid ELSE CAST(0 AS decimal(10,2)) END AS [应退金额], r.deposit_refunded AS [实退金额]\nFROM dbo.PresaleReservation AS r\nINNER JOIN dbo.PresaleActivity AS a ON a.presale_id = r.presale_id\nWHERE r.reservation_status = 'CANCELLED'\nORDER BY r.reservation_id ASC",
+      "note": "以 PresaleReservation 的预订主键为粒度，关联 PresaleActivity 取得活动截止时间。已取消预订仅在取消时间严格早于截止时全额应退，实退金额取预订记录，单位为元。"
+    },
+    {
+      "id": "Q15",
+      "sql": "WITH ReceivedBatches AS (\n    SELECT po.purchase_id, a.presale_id, a.presale_code, po.received_time, pi.received_qty\n    FROM dbo.PurchaseOrder AS po\n    INNER JOIN dbo.PresaleActivity AS a ON a.presale_id = po.presale_id\n    INNER JOIN dbo.PurchaseOrderItem AS pi ON pi.purchase_id = po.purchase_id AND pi.product_id = a.product_id\n    WHERE po.purchase_type = 'PRESALE'\n      AND po.purchase_status = 'RECEIVED'\n      AND po.received_time IS NOT NULL\n), ReservedAtReceipt AS (\n    SELECT b.purchase_id, SUM(CAST(r.quantity AS bigint)) AS reserved_qty\n    FROM ReceivedBatches AS b\n    INNER JOIN dbo.PresaleReservation AS r ON r.presale_id = b.presale_id\n        AND (r.cancelled_at IS NULL OR r.cancelled_at > b.received_time)\n    GROUP BY b.purchase_id\n)\nSELECT b.presale_code AS [活动号], b.received_qty AS [实收件数], COALESCE(r.reserved_qty, 0) AS [到货时应预留件数], CASE WHEN b.received_qty > COALESCE(r.reserved_qty, 0) THEN b.received_qty - COALESCE(r.reserved_qty, 0) ELSE 0 END AS [转现货件数]\nFROM ReceivedBatches AS b\nLEFT JOIN ReservedAtReceipt AS r ON r.purchase_id = b.purchase_id\nORDER BY b.presale_code ASC",
+      "note": "以 PurchaseOrder 的已整单收货预售批次为粒度，按 PresaleActivity 的商品匹配 PurchaseOrderItem。以 received_time 重建到货需求，汇总当时尚未取消的 PresaleReservation 件数。无预订的批次按零件预留，转现货件数为实收扣除应预留后的非负余量。"
+    }
+  ]
+}

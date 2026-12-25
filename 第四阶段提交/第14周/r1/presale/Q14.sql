@@ -1,0 +1,1 @@
+SELECT reservation_id AS [预订ID], CAST(NULL AS decimal(10,2)) AS [应退金额], deposit_refunded AS [实退金额] FROM dbo.PresaleReservation WHERE reservation_status = 'CANCELLED' ORDER BY reservation_id ASC

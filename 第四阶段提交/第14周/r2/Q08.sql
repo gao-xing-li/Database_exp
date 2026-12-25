@@ -1,0 +1,1 @@
+SELECT o.purchase_no, i.product_id, i.ordered_qty AS pending_qty FROM dbo.PurchaseOrder AS o JOIN dbo.PurchaseOrderItem AS i ON i.purchase_id = o.purchase_id WHERE o.purchase_type = 'RESTOCK' AND o.purchase_status = 'ORDERED' AND o.received_time IS NULL ORDER BY o.purchase_no, i.product_id
