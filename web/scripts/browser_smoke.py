@@ -18,10 +18,14 @@ def main():
     config=json.loads(Path(os.environ.get("COURSE_CONFIG",ROOT/"config.local.json")).read_text(encoding="utf-8"))
     if config["database"]!="AnimeGoodsStoreDB_Week6App":
         raise RuntimeError("浏览器测试只允许专用样例库")
+    run_browser(create_app(config), password)
+
+
+def run_browser(app, password):
+    base_url=os.environ.get("COURSE_BASE_URL","http://127.0.0.1:5000")
     output=ROOT/Path(os.environ.get("COURSE_BROWSER_OUTPUT","results/screenshots"))
     output.mkdir(exist_ok=True,parents=True)
     product_code="B"+uuid4().hex[:12]
-    app=create_app(config)
     errors=[]
     created_orders=[]
     with sync_playwright() as p:
@@ -33,7 +37,7 @@ def main():
             page.evaluate("window.scrollTo(0,0)")
             page.screenshot(path=str(output/name),full_page=True)
         def login(username):
-            page.goto(os.environ.get("COURSE_BASE_URL","http://127.0.0.1:5000"))
+            page.goto(base_url)
             page.locator("#login-form input[name=username]").fill(username)
             page.locator("#login-form input[name=password]").fill(password)
             page.locator("#login-form button[type=submit]").click()
@@ -43,7 +47,7 @@ def main():
             page.locator("#logout").click()
             expect(page.locator("#login-screen")).to_be_visible()
         try:
-            page.goto("http://127.0.0.1:5000")
+            page.goto(base_url)
             screenshot("01_login.png")
             login("manager")
             expect(page.locator("#page-title")).to_have_text("商品管理")
@@ -151,7 +155,7 @@ def main():
             expect(page.locator("#nav-inventory")).to_be_hidden()
             expect(page.locator("#page-metrics")).to_be_hidden()
             expect(page.locator("#product-headings th")).to_have_text(["商品","类别 / IP","售价","可售库存"])
-            expect(page.locator("#nav-orders")).to_have_text("我的订单 02")
+            expect(page.locator("#nav-orders")).to_have_text("我的订单")
             page.locator("#nav-orders").click()
             expect(page.locator("#metric-products-label")).to_have_text("我的订单")
             expect(page.locator("#new-order")).to_be_hidden()

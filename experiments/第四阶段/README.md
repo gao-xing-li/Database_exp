@@ -14,7 +14,7 @@
 
 ## 运行环境与新建独立副本
 
-准备 Windows x64、Python 3.13、本机 SQL Server 默认实例和 ODBC Driver 18 for SQL Server。[连接配置](../../analytics/common/db.py)使用 `localhost` 与 Windows 集成身份。当前用户须能建库、部署对象并在库内模拟 `Stage4Reader`。脚本不创建服务器登录，不读取 Web 配置。
+准备 Windows x64、Python 3.13、本机 SQL Server 默认实例和 ODBC Driver 18 for SQL Server。[连接配置](../../analytics/common/db.py)使用 `localhost` 与 Windows 集成身份。当前用户须能建库、部署对象、创建无登录的数据库用户并在库内模拟 `Stage4Reader`。脚本不创建服务器登录，不读取 Web 配置。
 
 原始查询实测使用 SQL Server 2025 Express 17.0.1000.7、兼容级别 170、Python 3.12.15 和 pyodbc 5.3.0。预测与补货实测使用 Express 17.0.1165.4、Python 3.13.7、pyodbc 5.3.0 和 scikit-learn 1.8.0。下列环境覆盖两条流程。[依赖表](../../analytics/requirements.txt)固定了 Python 包的版本。
 
@@ -69,7 +69,7 @@ $env:STAGE4_WRITE_DB = ''
 Invoke-StageFourPython scripts/stage4/verify.py
 ```
 
-复验通过表示原始错误和单独修正都能重现。首轮 Q14、Q15 不正确，第二轮两题改善，Q01 列序退步。第二轮原始成绩为 **14/15**，另存修正 Q01 后才是 15/15。程序还会核对演示 SQL 与原文、查询权限、数据质量和六份 CSV。540 个商品日共 862 件，207 行为零，前 432 行训练、后 108 行测试。
+复验通过表示原始错误和单独修正都能重现。另有一组只读反例验证 Q14 能区别应退和实退，单独测试不计入成绩。首轮 Q14、Q15 不正确，第二轮两题改善，Q01 列序退步。第二轮原始成绩为 **14/15**，另存修正 Q01 后才是 15/15。程序还会核对演示 SQL 与原文、查询权限、数据质量和六份 CSV。540 个商品日共 862 件，207 行为零，前 432 行训练、后 108 行测试。
 
 | 需要查的内容 | 文件 |
 | --- | --- |
@@ -99,6 +99,8 @@ Invoke-StageFourPython analytics/prediction/train_predict.py
 Invoke-StageFourPython scripts/stage4/dev_db.py install 17
 Invoke-StageFourPython scripts/stage4/dev_db.py demo
 ```
+
+**审批和收货的入口。** 第 17 周安装会在开发副本更新门店下单过程并保护已有预测关联。预测单一律走 `Stage4Approve` 和 `Stage4Receive`，不能直接用旧下单或收货过程。同批重试展示首次决定时的库存缺口。跳过后发生盘亏，如仍在采购期，重新发布预测批次再申请。关单后不能补提。详见[第 17 周业务规则](第17周/README.md#实现与调用顺序)。
 
 输出保存在 `output/第四阶段/` 的新目录。每批应有 108 条回测和 6 条预测，P001–P006 的建议件数依次为 `2、0、2、3、0、0`。P004 建议 3 件，店长批 4 件，第一次送 3 件时报 54720，库存不变。补齐后只入库一次，末组 `demo_result` 为 `PASS`，实存从 4 增至 8。
 

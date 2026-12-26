@@ -25,6 +25,25 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def check_refund_columns(conn, reviewed_sql):
+    """冻结数据中应退与实退相等。对已核验的第二轮查询，另用两行只读样例辨别二者。"""
+    sample = """
+    WITH cases AS (
+        SELECT 1 AS presale_id, CONVERT(datetime2(7),'2026-12-01T10:00:00.0000002') AS end_time
+    ), reservations AS (
+        SELECT n AS reservation_id, 1 AS presale_id, 'CANCELLED' AS reservation_status,
+               DATEADD(nanosecond, offset_ns, end_time) AS cancelled_at,
+               20 AS deposit_paid, refunded AS deposit_refunded
+        FROM cases CROSS JOIN (VALUES (1,-100,0),(2,0,20)) t(n,offset_ns,refunded)
+    )
+    """
+    # 只替换两个数据源，保留原始表达式、列序、连接与筛选。不会回写原文或改变原成绩。
+    sql = reviewed_sql.replace("dbo.PresaleReservation", "reservations").replace("dbo.PresaleActivity", "cases")
+    _, actual = query(conn, sample + sql)
+    require(actual == [(1, 20, 0), (2, 0, 20)], "Q14 应退、实退列或截止时刻处理有误")
+    print("PASS Q14 截止前 100 纳秒漏退及恰好截止时多退，已分开核对两列")
+
+
 def check_demo(run_expected):
     rounds = [reviewed(n) for n in (1, 2)]
     fix = (Q / "fix_Q01.sql").read_text(encoding="utf-8")
@@ -43,6 +62,7 @@ def check_demo(run_expected):
         perms = conn.execute("""SELECT HAS_PERMS_BY_NAME('dbo.SalesOrder','OBJECT','UPDATE'),
                                   HAS_PERMS_BY_NAME('dbo.Member','OBJECT','SELECT','phone','COLUMN')""").fetchone()
         require(tuple(perms) == (0, 0), "只读权限不符")
+        check_refund_columns(conn, rounds[1]["Q14"])
         cols, rows = query(conn, fix)
         print("Q01 fix", cols, rows)
         require(rows == run_expected and cols == ["product_id", "product_name", "price"], "Q01 修正结果异常")

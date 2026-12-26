@@ -16,7 +16,9 @@ def reference(conn):
     products = {p: item for p, item in catalog.items() if item.product_status == "ON_SALE"}
     stocks = {p: (max(0, h - r), level) for p, h, r, level in
               read("product_id,on_hand_qty,reserved_qty,reorder_point FROM dbo.Inventory")}
-    ips = dict(read("ip_id,ip_name FROM dbo.AnimeIP"))
+    # 销量并列时按本库的中文排序规则取名次，避免用 Python 的 Unicode 顺序。
+    ips = dict(read("ip_id,ip_name FROM dbo.AnimeIP ORDER BY ip_name,ip_id"))
+    ip_rank = {name: i for i, name in enumerate(ips.values())}
     members = dict(read("member_id,member_no FROM dbo.Member WHERE member_status='ACTIVE'"))
     orders = {o.id: o for o in read("order_id AS id,order_type AS kind, member_id AS mid,"
                                    "CONVERT(char(8),order_time,112) AS d FROM dbo.SalesOrder WHERE order_status='COMPLETED'")}
@@ -48,19 +50,20 @@ def reference(conn):
     for p, qty in quantities(sales("20261001", "20261031")).items():
         if catalog[p].ip is not None:
             ip_sales[ips[catalog[p].ip]] += qty
-    out["Q05"] = sorted(ip_sales.items(), key=lambda x: (-x[1], x[0]))
+    out["Q05"] = sorted(ip_sales.items(), key=lambda x: (-x[1], ip_rank[x[0]]))
     dec = sales("20261201", "20261223")
     out["Q06"] = sorted((no, *stats([o for o in dec if o.mid == mid])[::2]) for mid, no in members.items())
 
+    # ISO 时间串保留 datetime2(7) 的第七位小数，避免驱动转换为微秒时丢失先后关系。
     activities = {a.id: a for a in read("presale_id AS id,presale_code AS code,product_id AS pid,"
-                                        "decision_demand_qty AS demand,end_time FROM dbo.PresaleActivity")}
+                                        "decision_demand_qty AS demand,CONVERT(char(27),end_time,126) AS end_time FROM dbo.PresaleActivity")}
     reservations = read("reservation_id AS id,presale_id AS aid,quantity AS qty,deposit_paid AS paid,"
-                        "deposit_refunded AS refund,cancelled_at AS cancelled,reservation_status AS status "
+                        "deposit_refunded AS refund,CONVERT(char(27),cancelled_at,126) AS cancelled,reservation_status AS status "
                         "FROM dbo.PresaleReservation")
     out["Q07"] = sorted((a.code, a.demand, sum(r.qty for r in reservations if r.aid == a.id and r.status == "ACTIVE"))
                          for a in activities.values())
     purchases = {o.id: o for o in read("purchase_id AS id,purchase_no AS no,purchase_type AS kind,"
-                                        "presale_id AS aid,received_time AS arrived,purchase_status AS status FROM dbo.PurchaseOrder")}
+                                        "presale_id AS aid,CONVERT(char(27),received_time,126) AS arrived,purchase_status AS status FROM dbo.PurchaseOrder")}
     restock = Counter()
     pending, arrival = [], []
     for po, p, ordered, received in read("purchase_id,product_id,ordered_qty,received_qty FROM dbo.PurchaseOrderItem"):
@@ -68,7 +71,7 @@ def reference(conn):
         if purchase.kind == "RESTOCK":
             if purchase.status == "ORDERED":
                 pending.append((purchase.no, p, ordered - received))
-            if purchase.status == "RECEIVED" and "20260925" <= purchase.arrived.strftime("%Y%m%d") <= "20261223":
+            if purchase.status == "RECEIVED" and "2026-09-25" <= purchase.arrived[:10] <= "2026-12-23":
                 restock[p] += received
         elif purchase.status == "RECEIVED":
             activity = activities[purchase.aid]
