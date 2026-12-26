@@ -12,26 +12,33 @@
 
 ## 独立副本与运行
 
+从零复验时先看[新建隔离库的集成复验](README.md#独立复验)。以下步骤仅用于单独准备或重放固定名称的 A 验收库，保留既有成交记录时请跳过重放。
+
 工作台的现货日报按成交日统计。面向原数据库角色的三个[经营视图](../../database/sales/sales_views.sql)保留各自的历史订单范围，已完成现货统一采用成交快照。跨报表对账比较同一笔单的贡献。本机独立复验记录见[12 月 3 日结果](结果/README.md#2026-12-03-本机联合复验)。
 
-在仓库根目录激活项目 Python 3.12 环境，用有本机建库权限的 Windows 身份运行。安装入口固定使用独立库 `AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance`，账号前缀为 `course_stage3a_`。若专用库及其配置已存在，可以直接重用；安装器遇到重名会停止。B 侧原有库及普通演示库各自保留。首次安装命令如下。
+按[换机说明](结果/预购演示与验收.md#换一台-windows-电脑运行)在仓库根目录激活 Web 环境，用有本机建库和创建 SQL 登录权限的 Windows 身份运行。安装入口固定使用独立库 `AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance`，账号前缀为 `course_stage3a_`。若专用库及其配置已存在，可以直接重用；安装器遇到重名会停止。B 侧原有库及普通演示库各自保留。首次安装命令如下。
 
 ```powershell
 $env:DB_ADMIN_TRUSTED = '1'
 $env:DB_PORT = '1433'
 $demoSecret = Read-Host '本次验收使用的演示密码（至少 12 位）' -AsSecureString
 $env:COURSE_DEMO_PASSWORD = [Net.NetworkCredential]::new('', $demoSecret).Password
-python '第三阶段提交/prepare_stage3.py' --acceptance
+try {
+    python 'scripts/stage3/prepare_stage3.py' --acceptance
+    if ($LASTEXITCODE) { throw '请核对初始化结果' }
+} finally {
+    Remove-Item Env:COURSE_DEMO_PASSWORD
+}
 ```
 
 驱动会重置 P、Q、样例订单和流水。需要重跑时，请连接为重放准备的独立 SQL Server 实例，并保持验收库名称。展示已有成交和截图时，直接使用[只读验收入口](结果/课程验收对照.md#现场展示顺序)。驱动使用两个业务连接和一个用于重置基线与观察锁的管理员连接，输出会话、锁、读数及每组断言的 PASS。
 
 ```powershell
 $env:PYTHONUTF8 = '1'
-python -u '第三阶段提交/测试/run_sales_acceptance.py'
-$LASTEXITCODE
-$env:COURSE_CONFIG = (Resolve-Path '第三阶段提交/acceptance.local.json').Path
-python '第7-9周业务产出/run.py'
+python -u 'tests/stage3/run_sales_acceptance.py'
+if ($LASTEXITCODE) { throw '验收失败，请检查上面的输出' }
+$env:COURSE_CONFIG = (Resolve-Path 'scripts/stage3/acceptance.local.json').Path
+python 'web/run.py'
 ```
 
 浏览器验收时，用店员新建会员现货草稿，添加两种库存充足的商品，记录登记价、草稿试算额和结账实付，刷新并检查订单销售统计。用其订单号核对两条 SALE 流水，再试一次对已完成单结账。专用基线的四笔订单可在脚本结束后重置。销售统计用例另在外层事务内建立四笔早期成交单，结束时回滚，避免旧样例影响手算。

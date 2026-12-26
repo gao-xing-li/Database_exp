@@ -22,7 +22,15 @@ AK、AK1、问号和斜线是本项目辅助属性标记，见图例；N 编号�
 
 ## 现场展示
 
-在 SSMS 连接已有第一阶段数据库，打开 `04_只读验证.sql`，逐段执行三个 SELECT：
+在项目根目录的 PowerShell 生成本周专用 SQL，无需启动 Web 或先做第六周迁移。
+
+```powershell
+python scripts/stage2/prepare_acceptance.py week5
+```
+
+在 SSMS 中依次执行 `output/验收准备.local/week5/` 下的 00–08。00 新建 `AnimeGoodsStoreDB_Week5Review`，01–07 装入基础样例，08 包含三个只读查询。库已存在时请先核对库存及样例是否完整，复查已有完整库只执行 08。遇到非预期错误先停止，01 会重建表。文件生成与手动方式见[准备说明](../../../scripts/stage2/README.md)。
+
+下面三项由 08 验证。
 
 1. SO004：订单包含两种商品，对应订单—明细—商品。
 2. SO001、SO002：散客与会员购买，对应会员可选参与。

@@ -1,7 +1,11 @@
 %!TeX program = xelatex
 % 使用 SYSUReport 模板，作者 NorthSecond，CC BY 4.0，保留模板原始署名。
 \documentclass{SYSUReport}
-\usepackage{array,tabularx,longtable,placeins,float,xurl,caption,etoolbox,needspace}
+\usepackage{array,tabularx,longtable,placeins,float,caption,etoolbox}
+% 精简 TeX 环境缺少 needspace 时，按页内剩余高度提前分页。
+\IfFileExists{needspace.sty}{\usepackage{needspace}}{}
+\providecommand{\Needspace}[1]{\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<#1\relax\newpage\fi}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{\usepackage{url}}
 \captionsetup[figure]{labelformat=empty}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit}

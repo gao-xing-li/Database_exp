@@ -2,7 +2,7 @@
 % 使用课程提供的 SYSUReport 模板；模板作者 NorthSecond，CC BY 4.0。
 \documentclass{SYSUReport}
 \usepackage{array,tabularx,longtable,placeins}
-\usepackage{xurl}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{\usepackage{url}}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit}
 \setmainfont{Times New Roman}

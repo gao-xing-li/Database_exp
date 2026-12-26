@@ -2,18 +2,31 @@
 
 12 月预购补充见[网页演示步骤、第一阶段业务对照和实测截图](结果/预购演示与验收.md)。各周的原始实验结果见[按周实测记录](结果/README.md)。
 
-本目录包含销售结账、库存与补货、销售报表及并发实验。销售侧安装方法、样例金额、双会话执行顺序和验收入口见 [A 侧交接](A侧交接.md)。
+本目录保存销售结账、库存与补货、销售报表及并发实验的说明和记录。销售侧安装方法、样例金额、双会话执行顺序和验收入口见 [A 侧交接](A侧交接.md)。
+
+## 独立复验
+
+从完整项目根目录运行。[换机说明](结果/预购演示与验收.md#换一台-windows-电脑运行)中的 Python 环境和 Web 依赖安装完成后，可用 Windows 集成身份和 ODBC Driver 18 在本机 SQL Server 复验。须有建库、部署对象和查看锁等待所需的权限。示例使用本机 1433 端口，按实例实际监听端口修改。
+
+```powershell
+$env:DB_SERVER = '127.0.0.1'
+$env:DB_PORT = '1433'
+$env:PYTHONUTF8 = '1'
+python -u tests/stage3/replay.py
+```
+
+[独立复验程序](../../tests/stage3/replay.py)每次新建并保留带随机后缀的数据库，不读取原 A 验收库配置，不创建服务器登录。程序用库内用户验证 Web 角色和业务，再执行第三阶段 SQL 及并发检查。最后应输出 `PASS Web 与第三阶段隔离验收` 和本轮库名。程序不打开浏览器，现场操作见下一节。
 
 ## 启动统一工作台
 
-1. **首次准备**时，按[换机运行说明](结果/预购演示与验收.md#换一台-windows-电脑运行)安装依赖、设置 SQL Server 连接和演示密码，然后从仓库根目录运行 `python 第三阶段提交/prepare_stage3.py --acceptance`。这会创建 `AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance`，并生成与它配套的 `第三阶段提交/acceptance.local.json`。已有该库和配置可直接从第 2 步开始。
-2. **日常展示**时，从仓库根目录运行 `python run_store_demo.py`。用原门店账号登录，现货、库存、预购和补货共用上述 A 验收库。若启动窗口提示进入隔离展示，本轮交易只保留到窗口关闭。
+1. **首次准备**时，按[换机运行说明](结果/预购演示与验收.md#换一台-windows-电脑运行)安装依赖、设置 SQL Server 连接和演示密码，然后从仓库根目录运行 `python scripts/stage3/prepare_stage3.py --acceptance`。这会创建 `AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance`，并生成与它配套的 `scripts/stage3/acceptance.local.json`。已有该库和配置可直接从第 2 步开始。
+2. **日常展示**时，从仓库根目录运行 `python scripts/stage3/run_store_demo.py`。用原门店账号登录，现货、库存、预购和补货共用上述 A 验收库。若启动窗口提示进入隔离展示，本轮交易只保留到窗口关闭。
 
-查看已存样例、安装增量、重放验收分别见[运行与验证](../../README.md#运行与验证)。
+查看[原始验收样例](结果/课程验收对照.md#现场展示顺序)、[预购增量](结果/预购演示与验收.md)或[重放双会话实验](A侧交接.md#第-13-周逐步复现)。
 
 ## 助教验收入口
 
-**四周共用一套 v2.0 程序与测试库，每周可以按表核对代码、用例和结果。** 请从完整仓库准备环境。初始化会调用前几周的建库脚本和 `第7-9周业务产出` 里的应用初始化代码。第 13 周沿用第 12 周的结账与补货事务，重放前按顺序重置专用测试基线。
+**四周共用一套 v2.0 程序与测试库，每周可以按表核对代码、用例和结果。** 请从完整仓库准备环境。初始化会调用前几周的建库脚本和 `web` 里的应用初始化代码。第 13 周沿用第 12 周的结账与补货事务，重放前按顺序重置专用测试基线。
 
 | 周次 | 实现代码 | 验收用例与结果 |
 |---|---|---|
@@ -39,19 +52,24 @@
 
 要在另一套数据上单独做库存与补货实验时，按本节准备普通 Stage3 库。统一工作台展示只需上面的 A 验收库。
 
-在仓库根目录使用已有 Python 3.12 环境和 SQL Server。Windows 本机需要已能以 Windows 身份连接 SQL Server，并装有 [应用的 Windows 依赖](../../web/requirements-windows.txt)。下面以端口 1433 为例。端口、安装和 SQL 登录方式见[第二阶段运行说明](../../web/README.md)。
+在仓库根目录使用已安装 Web 依赖的 Python 3.12 或 3.13 环境和 SQL Server。Windows 本机需要已能以 Windows 身份连接 SQL Server，并装有 [应用的 Windows 依赖](../../web/requirements-windows.txt)。下面以端口 1433 为例。端口、安装和 SQL 登录方式见[第二阶段运行说明](../../web/README.md)。
 
 ```powershell
 $env:DB_ADMIN_TRUSTED = '1'
 $env:DB_PORT = '1433'
-$stage3 = (Resolve-Path '.\第三阶段提交').Path
+$stage3 = (Resolve-Path '.\scripts\stage3').Path
 $env:COURSE_CONFIG = Join-Path $stage3 'config.local.json'
 $demoPassword = Read-Host '设置第三阶段演示密码，至少12位' -AsSecureString
 $env:COURSE_DEMO_PASSWORD = [System.Net.NetworkCredential]::new('', $demoPassword).Password
-python '.\第三阶段提交\prepare_stage3.py'
+try {
+    python '.\scripts\stage3\prepare_stage3.py'
+    if ($LASTEXITCODE) { throw '初始化未通过，请核查数据库和配置' }
+} finally {
+    Remove-Item Env:COURSE_DEMO_PASSWORD
+}
 ```
 
-按上述命令初始化会创建 `AnimeGoodsStoreDB_Week6App_Stage3`，并将连接配置写入 `第三阶段提交/config.local.json`。脚本依次安装原 01–07、第六周迁移、Web 认证结构、第三阶段库存与销售对象，并创建 Web 账号。该库使用 `course_stage3_` SQL 登录前缀。配置启用 `inventory_v2` 和 `sales_v2`，应用据此选择库存与结账入口。
+按上述命令初始化会创建 `AnimeGoodsStoreDB_Week6App_Stage3`，并将连接配置写入 `scripts/stage3/config.local.json`。脚本依次安装原 01–07、第六周迁移、Web 认证结构、第三阶段库存与销售对象，并创建 Web 账号。该库使用 `course_stage3_` SQL 登录前缀。配置启用 `inventory_v2` 和 `sales_v2`，应用据此选择库存与结账入口。
 
 使用 A 验收库演示时，双击[门店工作台入口](../../scripts/stage3/run_store_demo.cmd)即可按需升级并打开网页。手动启动其他第三阶段样例库时，可用[增量升级脚本](../../web/scripts/upgrade_presale.py)并指定对应配置。
 
@@ -60,14 +78,14 @@ python '.\第三阶段提交\prepare_stage3.py'
 在刚才设置了 `COURSE_CONFIG` 的同一个 PowerShell 窗口中启动这个库的网页：
 
 ```powershell
-python '.\第7-9周业务产出\run.py'
+python '.\web\run.py'
 ```
 
 浏览器打开 [经营工作台](http://127.0.0.1:5000/)，用 `inventory` 或 `manager` 和刚设置的演示密码登录。从库存页选商品并填写增减量、原因和警戒值。点击「确认调整」后核对页面库存、建议补货量和数据库流水。实际量低于预留量时，仓管库存页标出缺少件数，并提示提交补货申请。只需改警戒值时填新值并点击「仅更新警戒值」。补货验收通过 SQL 入口演示。
 
 ## SQL 入口与验收
 
-在 SSMS 中选择同一第三阶段库，并在不同会话间检查所选库名。先运行 `测试/baseline.sql`，每次改变 P/Q 或补货单状态的用例组之前重置一次。A 的草稿订单由销售侧脚本单独重置。
+在 SSMS 中选择同一第三阶段库，并在不同会话间检查所选库名。先运行 [tests/stage3/baseline.sql](../../tests/stage3/baseline.sql)，每次改变 P/Q 或补货单状态的用例组之前重置一次。A 的草稿订单由销售侧脚本单独重置。
 
 ```sql
 EXEC dbo.AdjustInventory
@@ -86,12 +104,12 @@ EXEC dbo.ListCategorySubtree @category_id = 90001201;
 | 第 12 周分类 | [12_category_checks.sql](../../tests/stage3/12_category_checks.sql) | 根、中间、叶和不存在编号分别返回 5、2、1、0 行，层级及路径符合样例 |
 | Web 调用回归 | [test_web_inventory.py](../../tests/stage3/test_web_inventory.py) | 核对 Flask 路由传给 SQL 的员工和参数、角色权限、错误映射与 v1.0 兼容 |
 
-SQL 断言脚本末尾输出 `PASS` 才算通过。将各查询窗口的实际结果保存到[结果目录](结果/README.md)。在专用副本内，用 `hold_restock.sql` 的 B1 完成入库写入并保留事务，再按 B2 在原会话提交或回滚。第 13 周的订单会话、锁与隔离级别实验由 A 的脚本接续。
+SQL 断言脚本末尾输出 `PASS` 才算通过。本次结果可另存到 `output/`，与[历史记录](结果/README.md)对照。在专用副本内，用 [hold_restock.sql](../../tests/stage3/hold_restock.sql) 的 B1 完成入库写入并保留事务，再按 B2 在原会话提交或回滚。第 13 周的订单会话、锁与隔离级别实验由 A 的脚本接续。
 
 ```powershell
-python -m pytest -q '第三阶段提交/测试/test_web_inventory.py' '第7-9周业务产出/tests/test_password_reset.py'
+python -m pytest -q 'tests/stage3/test_web_inventory.py' 'web/tests/test_password_reset.py'
 ```
 
 ## 网页验收
 
-日常 Web 源码在 `第7-9周业务产出`。新建 A 验收库会安装销售和库存程序对象，网页通过 `sales_v2` 使用数据库结账入口。查看已成交订单、库存流水与日报时，从[现场展示顺序](结果/课程验收对照.md#现场展示顺序)进入。
+日常 Web 源码在 `web`。新建 A 验收库会安装销售和库存程序对象，网页通过 `sales_v2` 使用数据库结账入口。查看已成交订单、库存流水与日报时，从[现场展示顺序](结果/课程验收对照.md#现场展示顺序)进入。

@@ -13,7 +13,7 @@
 5. [migration.sql](../../../database/migrations/migration.sql)、[regression.sql](../../../tests/modeling/regression.sql)与[验证记录](03_迁移与回归验证记录.md)：代码、顺序、预期与实测。
 6. [报告素材](04_报告素材.md)、[AI 记录](ai_log.md)：供第二阶段报告引用与人工补充。
 
-## 当前可检查的实验库
+## 2026-10-22 实测使用的实验库
 
 本次使用本机 SQL Server 实例 `DESKTOP-NLE7LS7`，Windows 身份连接，保留两个用途明确的实验库：
 
@@ -28,13 +28,25 @@
 
 ## 从空实验环境复现
 
+在项目根目录的 PowerShell 中运行以下命令，仅生成 SQL，无需启动 Web。
+
+```powershell
+python scripts/stage2/prepare_acceptance.py week6
+```
+
+在 SSMS 依次打开 `output/验收准备.local/week6/` 的文件。00–07 建立并装载 Baseline，10–15 新建 Target、复制 15 张表及还原视图、约束与角色，20 执行迁移，21 执行回归。预期 45 PASS、0 FAIL。已有迁移完成的 Target 且保留相应 Baseline 时，只重跑 21。建库遇到同名库或非预期错误就停止，01、11 只能在新库使用。详见[准备说明](../../../scripts/stage2/README.md)。
+
+### 手工复现时的执行顺序
+
+已按上述工具生成并执行 SQL 时，无需再执行这一节。
+
 环境要求：Microsoft SQL Server、SSMS；已验证实例支持过滤唯一索引、`THROW`、`DROP TABLE IF EXISTS` 和 `CREATE OR ALTER VIEW`。新 SQL 文件为 UTF-8；第一阶段 00—05 原文件是 GB18030，06—07 为 UTF-8，打开时注意正确显示中文。
 
-1. **建立独立基线**。在 SSMS 新建数据库 `AnimeGoodsStoreDB_Week6Baseline`。从工作区 `Database_exp/第1-4周业务产出/` 按顺序打开 00—07，把查询编辑器中执行文本的 `AnimeGoodsStoreDB` 替换为该基线库名，再执行；不覆盖原始文件。第一阶段 01 会删表，必须核对其 `USE` 指向新的实验基线。
+1. **建立独立基线**。在 SSMS 新建数据库 `AnimeGoodsStoreDB_Week6Baseline`。从工作区 [database/base/](../../../database/base/) 按顺序打开 00—07，把查询编辑器中执行文本的 `AnimeGoodsStoreDB` 替换为该基线库名，再执行；不覆盖原始文件。第一阶段 01 会删表，必须核对其 `USE` 指向新的实验基线。
 2. **取得目标副本**。可通过 SSMS 备份/还原把基线恢复为 `AnimeGoodsStoreDB_Week6Target`，并使用不同物理文件路径。本次实测采用等价的课程复现方式：新建 Target，在其中运行原 01 的改库名执行文本，按下面顺序复制 15 表数据，再运行原 05、06、07 的改库名文本。这样约束、视图、角色、测试用户和数据均齐全，原始时间值也保留。
 3. **保存迁移前结果**。连接基线或未迁移目标，导出 `vw_OrderDetail`、逐订单金额、`vw_ProductSalesSummary`、`vw_InventoryStatus` 的结果。本目录 `results/before_*.csv` 为本次基线值；本次实测还在回归中逐表比较全部列。
-4. **迁移**。在 SSMS 数据库下拉框选中 `AnimeGoodsStoreDB_Week6Target`，打开 `migration.sql` 执行。文件不含 `USE`，不会自动切回原库；当前数据库名要求含 `Week6`。遇到列出的重复活动、错误类型关联或旧状态冲突时停止，不自动改数据。
-5. **回归**。保持连接 Target，打开新的查询窗口，执行 `regression.sql`。顶部 `@BaselineDatabase` 默认指向上述基线；改名时同步修改。基线和目标必须在同一实例且是不同数据库。结果应为 45 PASS、0 FAIL；任一 FAIL 最终抛出 51199。样例父表不能为空，测试编号 986000—986099 不得与业务数据冲突。
+4. **迁移**。在 SSMS 数据库下拉框选中 `AnimeGoodsStoreDB_Week6Target`，打开 [migration.sql](../../../database/migrations/migration.sql) 执行。文件不含 `USE`，不会自动切回原库；当前数据库名要求含 `Week6`。遇到列出的重复活动、错误类型关联或旧状态冲突时停止，不自动改数据。
+5. **回归**。保持连接 Target，打开新的查询窗口，执行 [regression.sql](../../../tests/modeling/regression.sql)。顶部 `@BaselineDatabase` 默认指向上述基线；改名时同步修改。基线和目标必须在同一实例且是不同数据库。结果应为 45 PASS、0 FAIL；任一 FAIL 最终抛出 51199。样例父表不能为空，测试编号 986000—986099 不得与业务数据冲突。
 6. **保存与解释结果**。导出判定表、汇总和业务值，并参考验证记录说明差异。目标结构不拆表、不改数据，预期各表行数和内容均相同；新增限制改变的是后续允许写入的数据范围。
 
 若按本次的 DDL 与数据复制方式取得 Target，在执行复制前必须确认 Target 已有 15 张空表，且当前连接为 Target：
@@ -79,4 +91,4 @@ INSERT dbo.SalesOrderItem SELECT * FROM AnimeGoodsStoreDB_Week6Baseline.dbo.Sale
 
 `results/` 保留 CSV 原始对照、回归错误消息和基线准备摘要。四页 ER 图中的 U1 表示已验证的活动唯一及类型关联限制；Δ2 说明只移除了部分到货状态，`received_qty` 及其原范围约束仍保留。没有新增单条零/全量、整单一致性约束或相关专项测试。库存联动、完整验收和销售事务继续留应用阶段。
 
-文件尚放在 `week5-9/第六周业务产出/`，未自动搬入组内 `Database_exp`。第一阶段与第五周原始文件保持其阶段状态；后续并入 v1.0 时，应连同本周分析、图、脚本和验证记录一起组织。
+第六周分析、图与验证记录保留在本目录。迁移与回归脚本由 `database/migrations/`、`tests/modeling/` 分别维护，Web 初始化也复用同一份迁移。

@@ -1,6 +1,6 @@
 # 第1—4周建库代码：各阶段共用的v0.1起点
 
-本目录在“第二阶段提交”根目录单独保存基础00—07，供第5周ER展示、第6周迁移和第7—9周Web初始化使用。它不是Web专属依赖，也不代替各周新增成果。原始SQL与仓库第一阶段文件保持相同字节。
+基础 SQL 统一保存在 [database/base/](../../database/base/)，供第 5 周 ER 展示、第 6 周迁移和第 7–9 周 Web 初始化使用。本目录提供生成 SQL 执行副本的工具。
 
 ## 基础文件与顺序
 
@@ -19,23 +19,23 @@
 
 ## 为第5、6周生成执行副本
 
-在“第二阶段提交”目录打开PowerShell，使用Python 3.12运行下列命令之一。不需要安装第三方包，也无需启动Flask。
+在项目根目录打开 PowerShell，使用 Python 3.12 或 3.13 运行下列命令之一。不需要安装第三方包，也无需启动Flask。
 
 ```powershell
 # 仅验收第5周
-python './第1-4周_建库代码/prepare_acceptance.py' week5
+python scripts/stage2/prepare_acceptance.py week5
 
 # 仅验收第6周，与第5周相互独立
-python './第1-4周_建库代码/prepare_acceptance.py' week6
+python scripts/stage2/prepare_acceptance.py week6
 ```
 
-[prepare_acceptance.py](prepare_acceptance.py)只生成本地SQL文件，不连接或修改数据库。输出位于提交根目录 `验收准备.local/week5/` 或 `验收准备.local/week6/`，统一为带BOM的UTF-8，原始SQL保持原样。已存在的输出目录会拒绝覆盖，可保留已有执行副本直接使用。此目录由Git忽略。
+[prepare_acceptance.py](prepare_acceptance.py)只生成本地SQL文件，不连接或修改数据库。输出位于项目根目录下的 `output/验收准备.local/week5/` 或 `output/验收准备.local/week6/`，统一为带BOM的UTF-8，原始SQL保持原样。已存在的输出目录会拒绝覆盖，可保留已有执行副本直接使用。此目录由Git忽略。
 
 在SSMS连接自己的SQL Server实例，按所选阶段 README 逐个执行生成文件。生成的00文件只允许新建专用库，库已存在就报51200并停止；遇到任何非预期错误，都应停止，核对后再继续，不能跳过错误执行下一个文件。重复验收已有库时直接执行对应查询或回归，不重新执行建库与01脚本。
 
 - 第5周生成00—08：新建 `AnimeGoodsStoreDB_Week5Review`，基础01—07，最后执行三个只读查询。只依赖基础SQL与第5周查询文件。
 - 第6周生成00—07、10—15、20—21：独立建立Baseline，再取得数据完全相同的Target，最后迁移和回归。只依赖基础SQL与第6周两个正式脚本，不读取第5周文件。
-- 第7—9周使用本阶段 `代码/web/scripts/init_demo.py`，直接读取本目录01—07和第6周正式迁移，不需要生成上述执行副本，也不使用前两周的验收数据库。
+- 第7—9周使用[web/scripts/init_demo.py](../../web/scripts/init_demo.py)，直接读取基础 01–07和第6周正式迁移，不需要生成上述执行副本，也不使用前两周的验收数据库。
 
 ## 不使用生成工具时
 

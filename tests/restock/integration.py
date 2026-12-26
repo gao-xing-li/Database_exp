@@ -1,6 +1,6 @@
 """一次性副本的第 17 周集成测试。不复用开发演示库。
 
-在第四阶段提交目录建库、verify、安装 16 和 17 后运行
+在项目根目录建库、verify、安装 16 和 17 后运行
 python tests/restock/integration.py --test-id <与 STAGE4_ID 相同的测试后缀>
 依赖 dev_db.connect 的三项选库检查。写入夹具、真实预测和采购，保留现场供对账。
 """
