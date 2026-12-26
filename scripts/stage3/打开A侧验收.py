@@ -12,7 +12,7 @@ import webbrowser
 from waitress import create_server
 
 STAGE = Path(__file__).resolve().parent
-APP = STAGE.parent / "第7-9周业务产出"
+APP = STAGE.parents[1] / "web"
 DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance"
 
 
@@ -41,12 +41,12 @@ def main():
         raise SystemExit("配置与 A 专用验收库不一致，已停止。")
     if args.replay:
         env.update(DB_SERVER=settings["server"], DB_PORT=str(settings["port"]))
-        log_dir = STAGE.parent / "output" / "验收重放"
+        log_dir = STAGE.parents[1] / "output" / "验收重放"
         log_dir.mkdir(parents=True, exist_ok=True)
         log = log_dir / f"A侧验收_{datetime.now():%Y%m%d_%H%M%S_%f}.txt"
         print(f"本次重放日志：{log}", flush=True)
         with log.open("x", encoding="utf-8") as output:
-            with subprocess.Popen([sys.executable, "-u", str(STAGE / "测试/run_sales_acceptance.py")],
+            with subprocess.Popen([sys.executable, "-u", str(STAGE.parents[1] / "tests/stage3/run_sales_acceptance.py")],
                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   text=True, encoding="utf-8") as process:
                 for line in process.stdout:

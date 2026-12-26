@@ -30,6 +30,7 @@ def main():
     environment.update({"recorded_at_utc":datetime.now(timezone.utc).isoformat(),
                         "python":sys.version.split()[0],"web":"Flask 3.1.2 / waitress 3.0.2",
                         "driver":"pymssql 2.3.11","sql_business_timezone":"UTC+08:00"})
+    (ROOT/"results").mkdir(exist_ok=True)
     (ROOT/"results/environment.json").write_text(json.dumps(environment,ensure_ascii=False,indent=2))
     for name,rows in [("current_order_amounts.csv",orders),("current_inventory.csv",inventory)]:
         with (ROOT/"results"/name).open("w",newline="",encoding="utf-8-sig") as f:

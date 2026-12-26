@@ -12,6 +12,8 @@ import pymssql
 from werkzeug.security import generate_password_hash
 
 ROOT = Path(__file__).resolve().parent.parent
+SQL = ROOT.parent / "database"
+ROLES = ("auth", "manager", "clerk", "inventory", "customer")
 DATABASE = "AnimeGoodsStoreDB_Week6App"
 BASE_SCRIPTS = (
     "01_create_tables.sql", "02_insert_sample_data.sql", "03_crud.sql",
@@ -20,16 +22,12 @@ BASE_SCRIPTS = (
 
 
 def resolve_sources():
-    """兼容开发目录与按阶段组织的提交目录，在连接数据库前核对全部依赖。"""
-    candidates = [
-        (ROOT.parent / "第1-4周业务产出", ROOT.parent / "第六周业务产出/migration.sql"),
-        (ROOT.parents[2] / "第1-4周_建库代码",
-         ROOT.parents[2] / "第6周_函数依赖规范化与迁移/migration.sql"),
-    ]
-    for base, migration in candidates:
-        if all((base / name).is_file() for name in BASE_SCRIPTS) and migration.is_file():
-            return base, migration
-    raise FileNotFoundError("缺少基础01—07或第六周migration.sql，请保留提交目录的同级阶段结构。")
+    """开发目录与完整项目包沿用相同的相对路径。"""
+    base = SQL / "base"
+    migration = SQL / "migrations/migration.sql"
+    if not all((base / name).is_file() for name in BASE_SCRIPTS) or not migration.is_file():
+        raise FileNotFoundError("缺少 database/base 下的 01—07 或 database/migrations/migration.sql。")
+    return base, migration
 
 
 def execute_script(connection, source):
@@ -66,9 +64,66 @@ def connect_admin(server, port, trusted=False, password=None):
         database="master", autocommit=True, charset="UTF-8", as_dict=True)
 
 
+def create_database(connection, database, login_prefix, demo_password, *, extra_sources=(),
+                    parameter="?", without_login=False):
+    """在全新库中安装相同的表、过程和权限。隔离回归仅创建库内用户。"""
+    if not all(re.fullmatch(r"[A-Za-z0-9_]+", name) for name in (database, login_prefix)):
+        raise ValueError("非法的课程库名或账户前缀")
+    base, migration = resolve_sources()
+    sources = []
+    for name in BASE_SCRIPTS:
+        path = base / name
+        source = path.read_text(encoding="gb18030" if int(name[:2]) <= 5 else "utf-8-sig")
+        sources.append(source.replace("AnimeGoodsStoreDB", database))
+    sources.append(migration.read_text(encoding="utf-8-sig"))
+    security = (SQL / "security/01_web_security.sql").read_text(encoding="utf-8-sig")
+    sources.append(security.replace("course_customer", login_prefix + "customer"))
+    sources.extend(extra_sources)
+    presale = (SQL / "presale/02_presale.sql").read_text(encoding="utf-8-sig")
+    store = (SQL / "store/03_store.sql").read_text(encoding="utf-8-sig")
+
+    c = connection.cursor()
+    # 标识符由阶段入口固定，环境和网页均不能指定目标。
+    c.execute(f"CREATE DATABASE [{database}]")
+    c.execute(f"USE [{database}]")
+    for source in sources:
+        execute_script(connection, source)
+    c = connection.cursor()
+    for table, column, sequence in [("Product", "product_id", "WebProductSeq"), ("SalesOrder", "order_id", "WebOrderSeq")]:
+        # 全部标识符来自本地常量，数字来自数据库；无用户输入拼接。
+        c.execute(f"SELECT COALESCE(MAX({column}),0)+1 AS next_id FROM dbo.{table}")
+        start = max(fetch_dict(c)["next_id"], 10000)
+        c.execute(f"CREATE SEQUENCE dbo.{sequence} AS int START WITH {start} INCREMENT BY 1")
+    execute_script(connection, presale)
+    execute_script(connection, store)
+    accounts = {}
+    for role in ROLES:
+        username = login_prefix + role
+        if without_login:
+            c.execute(f"CREATE USER [{username}] WITHOUT LOGIN")
+        else:
+            login_password = secrets.token_hex(24) + "aA1!"
+            c.execute(f"CREATE LOGIN [{username}] WITH PASSWORD=N'{login_password}', CHECK_POLICY=ON")
+            c.execute(f"CREATE USER [{username}] FOR LOGIN [{username}]")
+            accounts[role] = {"user": username, "password": login_password}
+        c.execute(f"ALTER ROLE [web_{role}] ADD MEMBER [{username}]")
+        if role != "auth":
+            for table in ["ProductCategory", "AnimeIP", "CharacterInfo"]:
+                c.execute(f"GRANT SELECT ON dbo.[{table}] TO [web_{role}]")
+    c.execute("GRANT UPDATE ON dbo.WebProductSeq TO web_manager")
+    c.execute("GRANT UPDATE ON dbo.WebOrderSeq TO web_manager")
+    c.execute("GRANT UPDATE ON dbo.WebOrderSeq TO web_clerk")
+    for username, role, employee, member in [("manager","manager",3,None), ("clerk","clerk",1,None),
+            ("inventory","inventory",2,None), ("customer1","customer",None,1), ("customer2","customer",None,2)]:
+        # 占位符来自驱动选择，用户值始终通过参数绑定。
+        c.execute("INSERT dbo.WebUser(username,password_hash,role,employee_id,member_id) VALUES ("
+                  + ",".join([parameter] * 5) + ")",
+                  (username, generate_password_hash(demo_password), role, employee, member))
+    return accounts
+
+
 def initialize(database, login_prefix, config_path, *, extra_scripts=(), config_fields=None):
     """初始化阶段指定的独立样例库。库名和登录名前缀由阶段入口固定。"""
-    base, migration = resolve_sources()
     extra_sources = [script.read_text(encoding="utf-8-sig") for script in extra_scripts]
     trusted = os.environ.get("DB_ADMIN_TRUSTED") == "1"
     password = os.environ.get("DB_ADMIN_PASSWORD")
@@ -90,52 +145,12 @@ def initialize(database, login_prefix, config_path, *, extra_scripts=(), config_
         c.execute(f"SELECT DB_ID({parameter}) AS id", (database,))
         if fetch_dict(c)["id"] is not None:
             sys.exit("专用样例库已存在，停止；不会自动重建。请使用现有配置启动。")
-        roles = ["auth", "manager", "clerk", "inventory", "customer"]
-        for role in roles:
+        for role in ROLES:
             c.execute(f"SELECT name FROM sys.server_principals WHERE name={parameter}", (login_prefix + role,))
             if c.fetchone():
                 sys.exit("同名课程 SQL 登录已存在，停止以避免覆盖。请改用独立 SQL 实例。")
-        # 标识符由阶段入口固定，环境和网页均不能指定目标。
-        c.execute(f"CREATE DATABASE [{database}]")
-        c.execute(f"USE [{database}]")
-        for name in BASE_SCRIPTS:
-            path = base / name
-            source = path.read_text(encoding="gb18030" if int(name[:2]) <= 5 else "utf-8-sig")
-            execute_script(connection, source.replace("AnimeGoodsStoreDB", database))
-        execute_script(connection, migration.read_text(encoding="utf-8-sig"))
-        security = (ROOT / "sql/01_web_security.sql").read_text(encoding="utf-8")
-        execute_script(connection, security.replace("course_customer", login_prefix + "customer"))
-        for source in extra_sources:
-            execute_script(connection, source)
-        c = connection.cursor()
-        for table, column, sequence in [("Product", "product_id", "WebProductSeq"), ("SalesOrder", "order_id", "WebOrderSeq")]:
-            # 全部标识符来自本地常量，数字来自数据库；无用户输入拼接。
-            c.execute(f"SELECT COALESCE(MAX({column}),0)+1 AS next_id FROM dbo.{table}")
-            start = max(fetch_dict(c)["next_id"], 10000)
-            c.execute(f"CREATE SEQUENCE dbo.{sequence} AS int START WITH {start} INCREMENT BY 1")
-        execute_script(connection, (ROOT / "sql/02_presale.sql").read_text(encoding="utf-8-sig"))
-        execute_script(connection, (ROOT / "sql/03_store.sql").read_text(encoding="utf-8-sig"))
-        accounts = {}
-        for role in roles:
-            username = login_prefix + role
-            login_password = secrets.token_hex(24) + "aA1!"
-            # 随机十六进制和固定标识符，不能由用户提交 SQL 片段。
-            c.execute(f"CREATE LOGIN [{username}] WITH PASSWORD=N'{login_password}', CHECK_POLICY=ON")
-            c.execute(f"CREATE USER [{username}] FOR LOGIN [{username}]")
-            c.execute(f"ALTER ROLE [web_{role}] ADD MEMBER [{username}]")
-            accounts[role] = {"user": username, "password": login_password}
-            if role != "auth":
-                for table in ["ProductCategory", "AnimeIP", "CharacterInfo"]:
-                    c.execute(f"GRANT SELECT ON dbo.[{table}] TO [web_{role}]")
-        c.execute("GRANT UPDATE ON dbo.WebProductSeq TO web_manager")
-        c.execute("GRANT UPDATE ON dbo.WebOrderSeq TO web_manager")
-        c.execute("GRANT UPDATE ON dbo.WebOrderSeq TO web_clerk")
-        for username, role, employee, member in [("manager","manager",3,None), ("clerk","clerk",1,None),
-                ("inventory","inventory",2,None), ("customer1","customer",None,1), ("customer2","customer",None,2)]:
-            # 占位符来自驱动选择，用户值始终通过参数绑定。
-            c.execute("INSERT dbo.WebUser(username,password_hash,role,employee_id,member_id) VALUES ("
-                      + ",".join([parameter] * 5) + ")",
-                      (username, generate_password_hash(demo_password), role, employee, member))
+        accounts = create_database(connection, database, login_prefix, demo_password,
+                                   extra_sources=extra_sources, parameter=parameter)
         config = {"server": server, "port": port, "database": database,
                   "secret_key": secrets.token_hex(32), "cookie_secure": False,
                   "log_file": "results/app.local.jsonl", "accounts": accounts}

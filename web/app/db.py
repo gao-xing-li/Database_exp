@@ -22,15 +22,18 @@ class Database:
     def transaction(self, role, member_id=None):
         return self.connection(role, member_id)
 
-    @contextmanager
-    def connection(self, role, member_id=None, *, autocommit=False):
+    def _connect(self, role, autocommit):
         account = self.config["accounts"][role]
-        connection = pymssql.connect(
+        return pymssql.connect(
             server=self.config["server"], port=str(self.config["port"]),
             database=self.config["database"], user=account["user"],
             password=account["password"], charset="UTF-8", as_dict=True,
             login_timeout=5, timeout=10, tds_version="7.4", autocommit=autocommit,
         )
+
+    @contextmanager
+    def connection(self, role, member_id=None, *, autocommit=False):
+        connection = self._connect(role, autocommit)
         try:
             cursor = connection.cursor()
             cursor.execute(SESSION_OPTIONS if role == "auth" else SESSION_OPTIONS + PROCESS_DUE_PRESALES)

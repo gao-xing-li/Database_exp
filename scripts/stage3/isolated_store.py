@@ -8,8 +8,8 @@ from uuid import uuid4
 import pymssql
 
 STAGE = Path(__file__).resolve().parent
-sys.path.insert(0, str(STAGE / "测试"))
-from verify_presale_session import APP, setup
+sys.path.insert(0, str(STAGE.parents[1] / "tests/stage3"))
+from verify_presale_session import SQL, setup
 from app import create_app
 from app.repository import Repository
 
@@ -51,7 +51,7 @@ def isolated_store(config, work, *, catalog=False):
             """, ("DEMO-" + uuid4().hex[:12],))
         # 临时过程属于 tempdb，在调用库计算 Web 角色后写入此隔离会话。
         # 权限分支仍由真实受限 SQL 登录决定。
-        source=(APP/"sql/02_presale.sql").read_text(encoding="utf-8")
+        source=(SQL/"presale/02_presale.sql").read_text(encoding="utf-8")
         desk="ALTER PROCEDURE dbo.WebPresaleDesk"+source.split("CREATE OR ALTER PROCEDURE dbo.WebPresaleDesk",1)[1].split("\nGO",1)[0]
         desk=re.sub(r"IS_MEMBER\('web_(\w+)'\)",r"TRY_CONVERT(int,SESSION_CONTEXT(N'test_\1'))",desk)
         c.execute(desk.replace("dbo.",prefix))
@@ -60,17 +60,16 @@ def isolated_store(config, work, *, catalog=False):
                                       ("customer1","customer",None,1),("customer2","customer",None,2)):
             c.execute(f"INSERT {prefix}WebUser(username,password_hash,role,employee_id,member_id) VALUES(%s,%s,%s,%s,%s)",
                       (name,hashed,role,emp,member))
-        store=(APP/"sql/03_store.sql").read_text(encoding="utf-8")
+        store=(SQL/"store/03_store.sql").read_text(encoding="utf-8")
         lines=store.split("VIEW dbo.WebRestockLines AS",1)[1].split(";\nGO",1)[0]
         # 安装现货结账所需的真实过程。全部业务表使用本轮临时前缀。
         # SaleQuote 是原库只读计价函数，按同一会员规则计算成交价。
         quote = "[" + config["database"].replace("]", "]]") + "].dbo.SaleQuote"
-        scripts = STAGE / "代码"
         c.execute(f"ALTER TABLE {prefix}SalesOrderItem ADD paid_rate decimal(4,3) NULL")
         c.execute(f"CREATE TABLE {prefix}AdjustId(id bigint IDENTITY PRIMARY KEY)")
-        for filename, names in [("procedure.sql", ("LockInventoryRow", "SetInventoryAuditContext", "AdjustInventory", "SetInventoryReorderPoint")),
-                                ("order_transaction.sql", ("CompleteSpotOrder", "CancelSpotDraft"))]:
-            source = (scripts / filename).read_text(encoding="utf-8")
+        for filename, names in [("objects/procedure.sql", ("LockInventoryRow", "SetInventoryAuditContext", "AdjustInventory", "SetInventoryReorderPoint")),
+                                ("sales/order_transaction.sql", ("CompleteSpotOrder", "CancelSpotDraft"))]:
+            source = (SQL / filename).read_text(encoding="utf-8")
             for name in names:
                 body = source.split("CREATE OR ALTER PROCEDURE dbo." + name, 1)[1].split("\nGO", 1)[0]
                 body = body.replace("SELECT @adjustment_id = NEXT VALUE FOR dbo.InventoryAdjustmentSeq;",
@@ -78,7 +77,7 @@ def isolated_store(config, work, *, catalog=False):
                 body = body.replace("dbo.", prefix).replace(prefix + "SaleQuote", quote)
                 c.execute("CREATE PROCEDURE " + prefix + name + body)
 
-        view = (scripts / "function.sql").read_text(encoding="utf-8").split(
+        view = (SQL / "objects/function.sql").read_text(encoding="utf-8").split(
             "VIEW dbo.WebSaleLinePrice AS", 1)[1].split(";\nGO", 1)[0]
         class LocalRepository(Repository):
             def execute(self, sql, params=()):

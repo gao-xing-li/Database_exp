@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pymssql
 import pytest
 
-APP = Path(__file__).resolve().parents[2] / "第7-9周业务产出"
+APP = Path(__file__).resolve().parents[2] / "web"
 sys.path.insert(0, str(APP))
 from app import create_app
 

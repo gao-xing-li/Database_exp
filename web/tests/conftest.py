@@ -24,11 +24,11 @@ def app():
 
 
 class Client:
-    def __init__(self, app, username=None):
+    def __init__(self, app, username=None, password=None):
         self.client = app.test_client()
         self.token = self.client.get("/api/session").json["data"]["csrf_token"]
         if username:
-            response = self.request("POST", "/login", {"username":username,"password":os.environ["COURSE_DEMO_PASSWORD"]})
+            response = self.request("POST", "/login", {"username":username,"password":password if password is not None else os.environ["COURSE_DEMO_PASSWORD"]})
             assert response.status_code == 200, response.json
             self.token = response.json["data"]["csrf_token"]
 

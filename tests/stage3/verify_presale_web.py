@@ -9,7 +9,7 @@ from threading import Thread
 
 from werkzeug.serving import make_server
 
-from verify_presale_session import STAGE
+from verify_presale_session import ROOT, STAGE
 
 
 sys.path.insert(0, str(STAGE))
@@ -237,7 +237,7 @@ def verify(config, out, work, interactive=False):
 
 if __name__=="__main__":
     config=json.loads((STAGE/"acceptance.local.json").read_text(encoding="utf-8-sig"))
-    scratch=STAGE.parent/"output"
+    scratch=ROOT/"output"
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch,ignore_cleanup_errors=True) as work:
         interactive = "--interactive" in sys.argv

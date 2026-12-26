@@ -10,8 +10,8 @@ import pymssql
 from waitress import create_server
 
 ROOT = Path(__file__).resolve().parent
-APP = ROOT / "第7-9周业务产出"
-CONFIG = ROOT / "第三阶段提交/acceptance.local.json"
+APP = ROOT.parents[1] / "web"
+CONFIG = ROOT / "acceptance.local.json"
 DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance"
 MIN_STORE_SCHEMA_VERSION = 1
 sys.path.insert(0, str(APP))
@@ -37,8 +37,8 @@ def main():
     if not CONFIG.is_file():
         raise SystemExit(
             f"缺少统一工作台配置：{CONFIG}\n"
-            "首次建库请按《第三阶段提交/结果/预购演示与验收.md》中的“换一台 Windows 电脑运行”"
-            "设置环境，然后从仓库根目录运行 python 第三阶段提交/prepare_stage3.py --acceptance。"
+            "首次建库请按《experiments/第三阶段/结果/预购演示与验收.md》中的“换一台 Windows 电脑运行”"
+            "设置环境，然后从仓库根目录运行 python scripts/stage3/prepare_stage3.py --acceptance。"
         )
     config = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
     database = config.get("database")
@@ -52,7 +52,6 @@ def main():
         result = subprocess.run([sys.executable, str(APP / "scripts/upgrade_presale.py"), "--config", str(CONFIG)])
         if result.returncode or not installed(config):
             print("A 验收库未完成升级，当前使用最新版隔离展示。操作只保留到窗口关闭。", flush=True)
-            sys.path.insert(0, str(CONFIG.parent))
             from isolated_store import isolated_store
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
                 with isolated_store(config, Path(work), catalog=True) as (app, _, _, password, _):

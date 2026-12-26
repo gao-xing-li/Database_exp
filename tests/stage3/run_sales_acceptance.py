@@ -1,4 +1,5 @@
 """在 A 专用副本以本机 Windows 身份重放。SQL 文件也可在 SSMS 逐段执行。"""
+import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -10,20 +11,29 @@ import time
 import pyodbc
 
 HERE = Path(__file__).resolve().parent
-SCENARIO_DIR = HERE.parent / "代码" / "第13周并发"
+SCENARIO_DIR = HERE.parent / "concurrency"
+WINDOW_QUERY = HERE.parents[1] / "database/queries/window_query.sql"
 DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3_AAcceptance"
 
 
-def connect():
+def read_sql(path, database):
+    # SSMS 原脚本中的目标检查保留。隔离重放仅将 A 库字面量指向本轮新库。
+    source = path.read_text(encoding="utf-8-sig")
+    return source.replace(f"N'{DATABASE}'", f"N'{database}'")
+
+
+def connect(database=DATABASE):
+    if database != DATABASE and not re.fullmatch(r"AnimeGoodsStoreDB_Week6App_Stage3_Replay_[a-f0-9]{12}", database):
+        raise ValueError("仅允许 A 验收库和第三阶段隔离复验库")
     server = os.environ.get("DB_SERVER", "127.0.0.1")
     if server not in {"127.0.0.1", "localhost"}:
         raise ValueError("A 侧验收仅支持本机 SQL Server。")
     port = int(os.environ.get("DB_PORT", "1433"))
     db = pyodbc.connect(
-        f"DRIVER={{ODBC Driver 18 for SQL Server}};SERVER=tcp:{server},{port};DATABASE={DATABASE};"
+        f"DRIVER={{ODBC Driver 18 for SQL Server}};SERVER=tcp:{server},{port};DATABASE={database};"
         "Trusted_Connection=yes;Encrypt=yes;TrustServerCertificate=yes;", autocommit=True, timeout=5)
     db.timeout = 30
-    if db.execute("SELECT DB_NAME()").fetchval() != DATABASE:
+    if db.execute("SELECT DB_NAME()").fetchval() != database:
         db.close()
         raise RuntimeError("连接的数据库与 A 验收副本不符")
     execute(db, "SET NOCOUNT ON; SET LOCK_TIMEOUT 20000; SET ARITHABORT ON; SET XACT_ABORT ON;")
@@ -45,7 +55,7 @@ def execute(db, sql, *, log=False):
 
 
 def script(db, name):
-    source = (HERE / name).read_text(encoding="utf-8-sig")
+    source = read_sql(HERE / name, db.getinfo(pyodbc.SQL_DATABASE_NAME))
     for batch in re.split(r"^\s*GO\s*$", source, flags=re.M | re.I):
         if batch.strip():
             execute(db, batch, log=True)
@@ -56,8 +66,8 @@ def reset(db):
     script(db, "sales_baseline.sql")
 
 
-def steps(path):
-    sections = re.split(r"^-- \[(\w+)\]\s*$", path.read_text(encoding="utf-8-sig"), flags=re.M)
+def steps(path, database):
+    sections = re.split(r"^-- \[(\w+)\]\s*$", read_sql(path, database), flags=re.M)
     return dict(zip(sections[1::2], sections[2::2]))
 
 
@@ -111,10 +121,11 @@ def check_state(db, stock, orders=(), receipts=(), *, direct_changes=()):
 
 
 def run_pair(control, scenario, rcsi):
-    a_steps = steps(SCENARIO_DIR / f"{scenario}_A.sql")
-    b_steps = steps(SCENARIO_DIR / f"{scenario}_B.sql")
+    database = control.getinfo(pyodbc.SQL_DATABASE_NAME)
+    a_steps = steps(SCENARIO_DIR / f"{scenario}_A.sql", database)
+    b_steps = steps(SCENARIO_DIR / f"{scenario}_B.sql", database)
     reset(control)
-    with closing(connect()) as a, closing(connect()) as b, ThreadPoolExecutor(2) as pool:
+    with closing(connect(database)) as a, closing(connect(database)) as b, ThreadPoolExecutor(2) as pool:
         aid, bid = (db.execute("SELECT @@SPID").fetchval() for db in (a,b))
         assert aid != bid
         print("场景 / A / B", scenario, aid, bid, flush=True)
@@ -179,26 +190,33 @@ def run_pair(control, scenario, rcsi):
             step(b,"dead_second")
             expect_error(other.result,1205)
             check_state(control,(15,13),direct_changes=[(90001301,5),(90001302,5)])
-        cleanup = (SCENARIO_DIR / "cleanup.sql").read_text(encoding="utf-8-sig")
+        cleanup = read_sql(SCENARIO_DIR / "cleanup.sql", database)
         for db in (a,b):
             assert db.execute("SELECT @@TRANCOUNT").fetchval() == 0
             execute(db, cleanup)
         print("PASS",scenario,flush=True)
 
 
-if __name__ == "__main__":
-    with closing(connect()) as control:
+def run(database):
+    with closing(connect(database)) as control:
         version, rcsi = control.execute("SELECT CONVERT(varchar(40),SERVERPROPERTY('ProductVersion')),is_read_committed_snapshot_on "
                                         "FROM sys.databases WHERE database_id=DB_ID()").fetchone()
-        print(DATABASE,version,"RCSI",rcsi,flush=True)
+        print(database,version,"RCSI",rcsi,flush=True)
         for scenario in ("write_commit","write_rollback","dirty","committed","nonrepeatable","repeatable","deadlock","ordered","oversell"):
             run_pair(control,scenario,rcsi)
         for test in ("sales_checks.sql","12_restock_checks.sql","10_11_inventory_checks.sql","12_category_checks.sql"):
             reset(control)
             script(control,test)
             if test == "sales_checks.sql":
-                script(control,"../代码/window_query.sql")
+                script(control,WINDOW_QUERY)
         from sales_reporting_checks import verify_reports
         reset(control)
         verify_reports(control)
         print("PASS 全部场景、报表数值和两侧业务回归",flush=True)
+
+
+if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    if not __debug__:
+        raise SystemExit("复验依赖 Python 断言，请勿使用 -O。")
+    run(DATABASE)

@@ -5,19 +5,20 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent
-APP = ROOT.parent / "第7-9周业务产出"
+APP = ROOT.parents[1] / "web"
+SQL = ROOT.parents[1] / "database"
 DATABASE = "AnimeGoodsStoreDB_Week6App_Stage3"
 LOGIN_PREFIX = "course_stage3_"
 SCRIPTS = (
-    "inventory_schema.sql",
-    "sales_schema.sql",
-    "sales_views.sql",
-    "function.sql",
-    "procedure.sql",
-    "trigger.sql",
-    "order_transaction.sql",
-    "restock_transaction.sql",
-    "recursive_query.sql",
+    SQL / "inventory/inventory_schema.sql",
+    SQL / "sales/sales_schema.sql",
+    SQL / "sales/sales_views.sql",
+    SQL / "objects/function.sql",
+    SQL / "objects/procedure.sql",
+    SQL / "objects/trigger.sql",
+    SQL / "sales/order_transaction.sql",
+    SQL / "restock/restock_transaction.sql",
+    SQL / "queries/recursive_query.sql",
 )
 
 sys.path.insert(0, str(APP))
@@ -32,8 +33,8 @@ def main():
     init_demo.initialize(
         DATABASE + "_AAcceptance" if acceptance else DATABASE,
         "course_stage3a_" if acceptance else LOGIN_PREFIX, config_path,
-        extra_scripts=tuple(ROOT / "代码" / name for name in SCRIPTS),
-        config_fields={"inventory_v2": True, "sales_v2": True, "log_file": str(ROOT / "结果/app.local.jsonl")},
+        extra_scripts=SCRIPTS,
+        config_fields={"inventory_v2": True, "sales_v2": True, "log_file": str(ROOT.parents[1] / "output/stage3/app.local.jsonl")},
     )
 
 

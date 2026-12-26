@@ -1,12 +1,11 @@
 """在同一个可回滚事务里核对统计结果、同额排名、逐单累计与最近三单均值。"""
 from decimal import Decimal
-from pathlib import Path
 
-from run_sales_acceptance import execute
+from run_sales_acceptance import WINDOW_QUERY, execute
 
 
 def verify_reports(db):
-    source = (Path(__file__).resolve().parents[1] / "代码/window_query.sql").read_text(encoding="utf-8")
+    source = WINDOW_QUERY.read_text(encoding="utf-8")
     execute(db,"BEGIN TRANSACTION")
     try:
         # 最早四笔测试成交单均为散客，P 和 Q 各卖 20 元。

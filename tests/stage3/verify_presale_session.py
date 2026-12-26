@@ -6,15 +6,17 @@ import sys
 
 import pymssql
 
-STAGE = Path(__file__).resolve().parents[1]
-APP = STAGE.parent / "第7-9周业务产出"
+ROOT = Path(__file__).resolve().parents[2]
+STAGE = ROOT / "scripts/stage3"
+APP = ROOT / "web"
+SQL = ROOT / "database"
 sys.path.insert(0, str(APP))
 from scripts.init_demo import execute_script
 
 
 def setup(db, prefix="#"):
     execute_local = lambda sql: execute_script(db, sql.replace("#",prefix))
-    schema = (APP.parent / "第1-4周业务产出/01_create_tables.sql").read_text(encoding="gb18030")
+    schema = (SQL / "base/01_create_tables.sql").read_text(encoding="gb18030")
     for batch in re.split(r"^GO\s*$",schema,flags=re.M):
         if "CREATE TABLE dbo." in batch:
             batch = batch[batch.index("CREATE TABLE dbo."):]
@@ -34,8 +36,8 @@ def setup(db, prefix="#"):
     seed("INSERT #Product(product_id,product_code,product_name,category_id,sale_price) VALUES(1,'P1',N'演练商品',1,100)")
     seed("INSERT #Inventory(product_id,on_hand_qty) VALUES(1,0)")
     seed("INSERT #Member(member_id,member_no,member_name,phone) VALUES(1,'M1','A','1'),(2,'M2','B','2')")
-    source = (APP / "sql/02_presale.sql").read_text(encoding="utf-8")
-    store = (APP / "sql/03_store.sql").read_text(encoding="utf-8")
+    source = (SQL / "presale/02_presale.sql").read_text(encoding="utf-8")
+    store = (SQL / "store/03_store.sql").read_text(encoding="utf-8")
     seed("CREATE TABLE #WebUser(user_id int IDENTITY PRIMARY KEY,username varchar(50) UNIQUE,password_hash varchar(255),role varchar(20),employee_id int,member_id int,is_active bit DEFAULT 1)")
     request_table = store.split("CREATE TABLE dbo.WebRestockRequest",1)[1].split("\nGO",1)[0]
     execute_local("CREATE TABLE #WebRestockRequest"+request_table.replace("dbo.","#"))
@@ -46,7 +48,7 @@ def setup(db, prefix="#"):
                 "SELECT @order=ISNULL(MAX(order_id),0)+1 FROM dbo.SalesOrder WITH(UPDLOCK,HOLDLOCK);")
             execute_local(procedure.replace("dbo.","#"))
     seed("ALTER TABLE #SalesOrderItem ADD paid_unit_price decimal(10,2) NULL")
-    reporting = (STAGE/"代码/procedure.sql").read_text(encoding="utf-8").split("CREATE OR ALTER PROCEDURE dbo.SalesStatistics",1)[1].split("\nGO",1)[0]
+    reporting = (SQL/"objects/procedure.sql").read_text(encoding="utf-8").split("CREATE OR ALTER PROCEDURE dbo.SalesStatistics",1)[1].split("\nGO",1)[0]
     execute_local("CREATE PROCEDURE #SalesStatistics"+reporting.replace("dbo.","#"))
 
 

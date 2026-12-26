@@ -1,30 +1,30 @@
 # 第 7–9 周 Web 应用
 
-本目录是当前工作台的应用维护源。修改现货、库存、预购、补货时，先看[页面动作与代码路径](01_架构与接口.md#当前工作台的调用链)。第三阶段展示从仓库根目录运行 `python run_store_demo.py`。
+本目录是当前工作台的应用维护源。修改现货、库存、预购、补货时，先看[页面动作与代码路径](01_架构与接口.md#当前工作台的调用链)。第三阶段展示从仓库根目录运行 `python scripts/stage3/run_store_demo.py`。
 
 第 7–9 周交付的 Flask + SQL Server 现货应用实现了登录、商品 CRUD、库存查询与增减调整、现货草稿订单及明细增改删、结账与取消、顾客本人订单查询、四类角色权限、统一错误和日志。
 
-真实 SQL Server 集成测试及浏览器流程的执行结果见[验证记录](03_测试与验证记录.md)。本目录基于第六周最终结构，保留原 15 张业务表，新增 1 张认证技术表 `WebUser`、2 个 Sequence、5 个应用数据库角色和顾客订单 RLS。后续修订接入预购和门店业务，详见[预购演示与验收](../第三阶段提交/结果/预购演示与验收.md)。
+真实 SQL Server 集成测试及浏览器流程的执行结果见[验证记录](../experiments/第二阶段/第7-9周/03_测试与验证记录.md)。本目录基于第六周最终结构，保留原 15 张业务表，新增 1 张认证技术表 `WebUser`、2 个 Sequence、5 个应用数据库角色和顾客订单 RLS。后续修订接入预购和门店业务，详见[预购演示与验收](../experiments/第三阶段/结果/预购演示与验收.md)。
 
 ## 阅读入口
 
 - [设计与决策](../docs/设计与决策/第7-9周%20设计与决策.md)，[架构与接口](01_架构与接口.md)。
-- [操作手册](02_操作手册.md)，[测试与验证](03_测试与验证记录.md)。
-- [正式报告](../第二阶段提交/第5-9周_阶段报告.pdf)，[分工说明](04_第二阶段分工.md)，[ai_log](ai_log.md)。
-- [恢复的课程任务原文](任务原文_聊天恢复.txt)，[第六周结构字典](../第六周业务产出/02_重构方案与数据字典.md)。
+- [操作手册](02_操作手册.md)，[测试与验证](../experiments/第二阶段/第7-9周/03_测试与验证记录.md)。
+- [正式报告](../reports/第二阶段/第5-9周_阶段报告.pdf)，[分工说明](../experiments/第二阶段/第7-9周/04_第二阶段分工.md)，[ai_log](../experiments/第二阶段/第7-9周/ai_log.md)。
+- [恢复的课程任务原文](../docs/过程记录/第7-9周_任务原文_聊天恢复.txt)，[第六周结构字典](../experiments/第二阶段/第六周/02_重构方案与数据字典.md)。
 
-本机Windows使用Conda的安装、激活、SQL Server准备与日常启动步骤，见[第二阶段提交说明](../第二阶段提交/README.md)。
+Windows 工作台的安装与日常启动见[换机运行说明](../experiments/第三阶段/结果/预购演示与验收.md#换一台-windows-电脑运行)。
 
 ## 从空环境启动
 
-要求 Python 3.12、可运行 SQL Server 2022 的 x86-64 系统。SQL Server 可以是本机独立 Developer 实例，或本目录 Compose 容器。浏览器使用支持 `dialog` 和 `fetch` 的现代版本。首轮云端环境的版本记录在 [environment.json](results/environment.json)。
+要求 Python 3.12、可运行 SQL Server 2022 的 x86-64 系统。SQL Server 可以是本机独立 Developer 实例，或本目录 Compose 容器。浏览器使用支持 `dialog` 和 `fetch` 的现代版本。首轮云端环境的版本记录在 [environment.json](../experiments/第二阶段/第7-9周/results/environment.json)。
 
 在仓库根目录建立虚拟环境。
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-cd 第7-9周业务产出
+cd web
 pip install -r requirements.txt
 ```
 
@@ -50,7 +50,7 @@ python run.py
 
 Windows PowerShell 的虚拟环境激活为 `.\.venv\Scripts\Activate.ps1`，Python 命令可用 `python`。环境变量使用 `$env:DB_ADMIN_PASSWORD`、`$env:COURSE_DEMO_PASSWORD`，可通过 `Read-Host -AsSecureString` 读取后经 `System.Net.NetworkCredential` 的 `Password` 属性赋值。其余 Python 和 Compose 命令相同。Windows 原生 SQL Server 不需要 Compose，启动前另设 `DB_SERVER`、`DB_PORT`、`DB_ADMIN_USER`，默认分别为 `127.0.0.1`、`14333`、`sa`。
 
-初始化专门使用 `AnimeGoodsStoreDB_Week6App`。顺序为原 01–07 的改库名执行文本，第六周 `migration.sql`，`sql/01_web_security.sql`，序列和受限账户。原始 SQL 01–05 用 GB18030 解码，06–07 和新增文件用 UTF-8。没有修改原始文件，没有连接 Windows 旧实验库。脚本遇到已有库或已有配置会停止，不自动清空数据库。
+初始化专门使用 `AnimeGoodsStoreDB_Week6App`。顺序为原 01–07 的改库名执行文本，第六周 `migration.sql`，`../database/security/01_web_security.sql`，序列和受限账户。原始 SQL 01–05 用 GB18030 解码，06–07 和新增文件用 UTF-8。没有修改原始文件，没有连接 Windows 旧实验库。脚本遇到已有库或已有配置会停止，不自动清空数据库。
 
 成功后生成被 Git 忽略的 `config.local.json`，包含随机会话密钥和五个受限 SQL 登录。Web 不使用 sa。可以用环境变量 `COURSE_CONFIG` 指向其他位置的同类配置，具体字段参见 `config.example.json`。演示数据库登录名和 `course_customer` 的 RLS 绑定一致，不要只改配置用户名而遗漏数据库安全策略。认证账户仅在初始化时生成，演示用户名为 `manager`、`clerk`、`inventory`、`customer1`、`customer2`。
 
@@ -89,7 +89,7 @@ app/__init__.py            HTTP 路由、会话、CSRF、响应和异常处理
 app/services.py            业务规则、权限、事务边界
 app/db.py                  连接、提交、回滚、释放
 app/repository.py          参数化 SQL，唯一运行时 SQL 入口
-sql/01_web_security.sql    认证表、应用角色、数据库行级过滤
+../database/security/01_web_security.sql    认证表、应用角色、数据库行级过滤
 scripts/init_demo.py       独立样例环境初始化，不是生产数据迁移
 tests/                     真实 SQL Server 集成测试
 scripts/browser_smoke.py   实际浏览器角色流程
@@ -103,7 +103,7 @@ results/                   可提交的测试结果、截图和业务值
 
 ## Windows 本机身份初始化
 
-若 SSMS 已能以 Windows 身份连接本机管理员账户，可额外安装 `requirements-windows.txt`，设置 `DB_ADMIN_TRUSTED=1`、`DB_SERVER=127.0.0.1` 和实际 `DB_PORT`，再提供 `COURSE_DEMO_PASSWORD` 后运行原 `scripts/init_demo.py`。此模式仅允许 Windows 本机连接，使用 ODBC Driver 18；网页运行时仍使用 pymssql 与受限 SQL 账号。原 SQL 登录与 Docker 初始化方式保留。完整Conda复现命令见[第二阶段提交说明](../第二阶段提交/README.md)。
+若 SSMS 已能以 Windows 身份连接本机管理员账户，可额外安装 `requirements-windows.txt`，设置 `DB_ADMIN_TRUSTED=1`、`DB_SERVER=127.0.0.1` 和实际 `DB_PORT`，再提供 `COURSE_DEMO_PASSWORD` 后运行原 `scripts/init_demo.py`。此模式仅允许 Windows 本机连接，使用 ODBC Driver 18；网页运行时仍使用 pymssql 与受限 SQL 账号。原 SQL 登录与 Docker 初始化方式保留。第 5–9 周成果见[第二阶段说明](../experiments/第二阶段/README.md)。
 
 
-最新版本48项测试与7组完整浏览器流程通过，见[实测记录](03_测试与验证记录.md)。需要更新的本人操作截图见[实机截图清单](05_本轮实机截图清单.md)。
+第 7–9 周归档记录包含 48 项测试与 7 组浏览器流程，见[实测记录](../experiments/第二阶段/第7-9周/03_测试与验证记录.md)。当时的截图清单见[实机截图清单](../experiments/第二阶段/第7-9周/05_本轮实机截图清单.md)。

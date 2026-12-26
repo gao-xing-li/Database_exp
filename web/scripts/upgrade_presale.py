@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from init_demo import ROOT, connect_admin, execute_script
+from init_demo import ROOT, SQL, connect_admin, execute_script
 
 
 def main():
@@ -18,10 +18,12 @@ def main():
         raise SystemExit("请选择第二阶段样例库或第三阶段专用副本。")
     files = []
     if database != phase2:
-        sql = ROOT.parent / "第三阶段提交/代码"
-        files.extend(sql / name for name in ("inventory_schema.sql","function.sql","sales_views.sql","procedure.sql","trigger.sql"))
-    files.append(ROOT / "sql/02_presale.sql")
-    files.append(ROOT / "sql/03_store.sql")
+        files.extend(SQL / name for name in (
+            "inventory/inventory_schema.sql", "objects/function.sql", "sales/sales_views.sql",
+            "objects/procedure.sql", "objects/trigger.sql",
+        ))
+    files.append(SQL / "presale/02_presale.sql")
+    files.append(SQL / "store/03_store.sql")
     sources = [p.read_text(encoding="utf-8-sig") for p in files]
     password = os.environ.get("DB_ADMIN_PASSWORD")
     db = connect_admin(config["server"],config["port"],trusted=not password,password=password)
