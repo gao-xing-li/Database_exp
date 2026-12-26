@@ -72,7 +72,9 @@ def run_file(conn, path):
 def install(conn, week):
     files = {
         "16": [REPO / "analytics/prediction/prediction_schema.sql"],
-        "17": [REPO / "database/restock/restock_schema.sql", REPO / "database/restock/prediction_restock.sql"],
+        # 升级较早准备的开发副本时，也要更新 WebOrderRestock 的异常回滚处理。
+        "17": [REPO / "database/restock/restock_schema.sql", REPO / "database/store/03_store.sql",
+               REPO / "database/restock/prediction_restock.sql"],
     }[week]
     check_connection(conn)
     if conn.execute("SELECT @@TRANCOUNT").fetchval():

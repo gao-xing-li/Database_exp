@@ -119,7 +119,7 @@ BEGIN
         purchase_id int NULL,
         attempted_purchase_id int NULL,
         attempted_product_id int NULL,
-        counted_qty decimal(28,8) NULL,
+        counted_qty decimal(38,18) NULL,
         actor_id int NULL,
         attempted_at datetime2(7) NOT NULL,
         status varchar(7) NOT NULL,
@@ -132,19 +132,36 @@ BEGIN
         CONSTRAINT CK_RestockFeedback_Link CHECK (
             (run_id IS NULL AND product_id IS NULL AND purchase_id IS NULL) OR
             (run_id IS NOT NULL AND product_id IS NOT NULL AND purchase_id IS NOT NULL
-             AND attempted_purchase_id IS NOT NULL AND attempted_purchase_id=purchase_id)),
-        CONSTRAINT CK_RestockFeedback_Status CHECK (
+             AND attempted_purchase_id IS NOT NULL AND attempted_purchase_id=purchase_id))
+    );
+    CREATE UNIQUE INDEX UX_RestockFeedback_Success ON dbo.restock_feedback(purchase_id) WHERE status='SUCCESS';
+    CREATE UNIQUE INDEX UX_RestockFeedback_Audit ON dbo.restock_feedback(audit_id) WHERE audit_id IS NOT NULL;
+END;
+GO
+-- 兼容早期副本。拒收时也要能原样记录 8 位以外的小数，不能舍入成整件。
+IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.restock_feedback')
+           AND name='counted_qty' AND precision=28 AND scale=8)
+BEGIN
+    ALTER TABLE dbo.restock_feedback DROP CONSTRAINT CK_RestockFeedback_Status;
+    ALTER TABLE dbo.restock_feedback ALTER COLUMN counted_qty decimal(38,18) NULL;
+END;
+IF OBJECT_ID('dbo.CK_RestockFeedback_Status','C') IS NULL
+    ALTER TABLE dbo.restock_feedback WITH CHECK ADD CONSTRAINT CK_RestockFeedback_Status CHECK (
             (status='SUCCESS' AND purchase_id IS NOT NULL AND actor_id IS NOT NULL
                 AND attempted_product_id IS NOT NULL AND attempted_product_id=product_id
                 AND received_qty>0 AND counted_qty IS NOT NULL AND counted_qty=received_qty
                 AND business_received_at IS NOT NULL AND audit_id IS NOT NULL
                 AND error_number IS NULL AND error_message IS NULL)
             OR (status='FAILED' AND received_qty=0 AND business_received_at IS NULL AND audit_id IS NULL
-                AND error_number IS NOT NULL AND error_message IS NOT NULL AND LEN(error_message)>0))
-    );
-    CREATE UNIQUE INDEX UX_RestockFeedback_Success ON dbo.restock_feedback(purchase_id) WHERE status='SUCCESS';
-    CREATE UNIQUE INDEX UX_RestockFeedback_Audit ON dbo.restock_feedback(audit_id) WHERE audit_id IS NOT NULL;
-END;
+                AND error_number IS NOT NULL AND error_message IS NOT NULL AND LEN(error_message)>0));
+GO
+-- 仅作为两个外层过程的执行身份，由 SQL Server 在过程退出时自动还原。
+-- 不绑定登录，不给 Web 角色授予模拟身份或直接写表权限。
+IF DATABASE_PRINCIPAL_ID(N'Stage4RestockWriter') IS NULL
+    CREATE USER Stage4RestockWriter WITHOUT LOGIN;
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name=N'Stage4RestockWriter'
+               AND type='S' AND authentication_type=0)
+    THROW 54734, N'预测补货执行身份必须是无登录的库内用户。', 1;
 GO
 IF OBJECT_ID('dbo.CK_RestockDecision_State','C') IS NULL OR OBJECT_ID('dbo.CK_RestockFeedback_Status','C') IS NULL
    OR EXISTS (

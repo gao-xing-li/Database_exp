@@ -179,6 +179,27 @@ def note(*ids, conclusion="NOT_IN_TIME"):
                        for i in ids], ensure_ascii=False)
 
 
+def legacy_approval(c, run, product, rid, net):
+    """原过程仍接受普通申请，但不能单独决定预测单，包括批零。"""
+    count = one(c, "SELECT COUNT(*) FROM dbo.PurchaseOrder")
+    for qty in (net, 0):
+        call(c, "EXEC dbo.WebOrderRestock ?,?,2,15,3", rid, qty, allowed=(54723,))
+        check(request(c, run, product) == (rid, net), "旧过程消耗了预测申请")
+        check(one(c, "SELECT COUNT(*) FROM dbo.PurchaseOrder") == count, "旧过程留下孤立订单")
+    print("PASS 原审批入口拒绝预测申请的正量与批零，申请仍可正常处理")
+
+
+def legacy_receipt(c, po):
+    before = snapshot(c, po)
+    feedback = one(c, "SELECT COUNT(*) FROM dbo.restock_feedback WHERE purchase_id=?", po)
+    for entry in ("ReceiveRestock", "WebReceiveStoreOrder"):
+        call(c, f"EXEC dbo.{entry} ?,2", po, allowed=(54724,))
+        check(snapshot(c, po) == before, ("原入口改变了预测单", entry))
+        check(one(c, "SELECT COUNT(*) FROM dbo.restock_feedback WHERE purchase_id=?", po) == feedback,
+              "旧过程不应伪造一次预测验收")
+    print("PASS 旧收货和网页收货均拒绝预测单，单头、明细、库存、审计与反馈未变", po)
+
+
 def exercise_transit(c, run):
     call(c, "EXEC dbo.Stage4Propose '20261223','spot-20261223-v1',2", allowed=(54702,))
     call(c, "EXEC dbo.Stage4Propose '20261224','spot-20261223-v1',3", allowed=(53313,))
@@ -199,6 +220,13 @@ def exercise_transit(c, run):
     u1, = one(c, 'SELECT units FROM dbo.prediction_result WHERE product_id=1 AND run_id=?', run)
     check(n1 == u1 + 5 + 2 - 1, "预留缺口错误或误抵扣 PO002")
     call(c, APPROVE, r1, 3, n1, 2, 15, "仅测试", None, allowed=(54714,))
+    blank = " \t\r\n\u3000\u00a0"
+    invalid_note = json.dumps([dict(purchase_id=2, conclusion="NOT_IN_TIME", evidence=blank)])
+    call(c, APPROVE, r1, 3, n1, 2, 15, "已核实", invalid_note, allowed=(54714,))
+    call(c, APPROVE, r1, 3, 200, 2, 15, blank, note(2), allowed=(54713,))
+    call(c, APPROVE, r1, 3, 0, None, None, blank, None, allowed=(54713,))
+    check(request(c, run, 1) == (r1, n1), "空白说明改变了审批状态")
+    print("PASS 调量、批零、逐单核实依据均拒绝纯空白")
     rows(c, "UPDATE dbo.Product SET product_status='STOPPED' WHERE product_id=1")
     call(c, APPROVE, r1, 3, n1, 2, 15, "仅测试", note(2), allowed=(54709,))
     call(c, APPROVE, r1, 3, 0, None, None, "已下架，停止采购", None)
@@ -207,13 +235,14 @@ def exercise_transit(c, run):
     r6, n6 = request(c, run, 6)
     check(n6 > 0 and one(c, "SELECT suggested_qty FROM dbo.prediction_result WHERE run_id=? AND product_id=6",
                         run) == (0,), "盘亏应以现场库存重新计算")
-    call(c, "EXEC dbo.ReceiveRestock 77008,2")
+    call(c, "EXEC dbo.WebReceiveStoreOrder 77008,2")
     call(c, APPROVE, r6, 3, n6, 2, 15, "逾期单已补齐", None, allowed=(54711,))
     call(c, APPROVE, r6, 3, 0, None, None, "逾期单已补齐", None)
     check(one(c, "SELECT approval_net,purchase_id FROM dbo.restock_decision WHERE request_id=?", r6)
           == (0, None), "未抵扣的逾期单到货后应批零")
 
     r3, n3 = request(c, run, 3)
+    legacy_approval(c, run, 3, r3, n3)
     manifest, = one(c, "SELECT request_transit FROM dbo.restock_decision WHERE request_id=?", r3)
     check({m["purchase_id"]: m["category"] for m in json.loads(manifest)} == {
         77001: "TIMELY", 77002: "TIMELY", 77003: "OVERDUE", 77004: "UNKNOWN", 77005: "LATE"},
@@ -235,9 +264,16 @@ def exercise_transit(c, run):
 
 def exercise_approval(c, a):
     old, old_net = request(c, a, 4)
+    # 首次跳过后发生盘亏。重放原批应保留当时的决定，新批须按新库存产生申请。
+    call(c, "EXEC dbo.AdjustInventory 2,-28,N'测试夹具：首次跳过后盘亏',2")
+    replayed = rows(c, PROPOSE)
+    skipped = next(row for row in replayed if row[1] == 2)
+    check(skipped[4] == 0 and skipped[6] == "SKIPPED" and "首次决定时" in skipped[-1], skipped)
     b = train(c)
     call(c, APPROVE, old, 3, old_net, 2, 15, "已过期", None, allowed=(54708,))
     call(c, PROPOSE)
+    check(request(c, b, 2)[1] == 5, "新批未识别 P002 跳过后的盘亏")
+    print("PASS 同批返回首次决定，新批按盘亏后库存重算 P002 缺口 5 件")
     check(one(c, "SELECT COUNT(*) FROM dbo.restock_decision WHERE run_id=? AND product_id=4", b)
           == (0,), "旧申请须先关闭")
     check(one(c, "SELECT state,purchase_id FROM dbo.restock_decision WHERE run_id=? AND product_id=3", b)
@@ -249,12 +285,16 @@ def exercise_approval(c, a):
     for actor, qty, supplier, price, text, error in [
         (2, q, 2, 15, reason, 53313), (3, -1, 2, 15, reason, 54707),
         (3, Decimal("1.25"), 2, 15, reason, 54707),
+        (3, Decimal("2.000000001"), 2, 15, reason, 54707),
+        (3, q, 2, Decimal("15.00001"), reason, 54712),
+        (3, 2147483647, 2, 15, reason, 54725),
         (3, q, -1, 15, reason, 54712), (3, q, 2, 0, reason, 54712),
         (3, q+1, 2, 15, " ", 54713), (3, 0, None, None, None, 54713),
     ]:
         call(c, APPROVE, r, actor, qty, supplier, price, text, None, allowed=(error,))
     check(request(c, b, 4) == (r, q), "无效审批损坏原申请")
-    order = (APPROVE, r, 3, q+1, 2, 15, reason, None)
+    print("PASS 数量与单价超精度、库存容量溢出均在下单前拒绝")
+    order = (APPROVE, r, 3, q+1, 2, 15, "\t" + reason + "\u3000", None)
     result = race("并发审批", order, order, (0,54706))
     check(sorted(result) == [0,54706], "须恰有一次生成订单")
     call(c, *order, allowed=(54706,))
@@ -263,6 +303,7 @@ def exercise_approval(c, a):
     check(approved == q+1, "调量未保存")
     decline_pending(c)
     call(c, RECEIVE, po, 4, approved, 2, allowed=(54716,))
+    legacy_receipt(c, po)
     call(c, "EXEC dbo.Stage4ClosePurchasing '20261224',2", allowed=(53313,))
 
     # 新批中 P001 仍缺货。要么申请先提交，结束采购被拒，要么先结束采购，申请被拒。
@@ -346,7 +387,12 @@ def verify_success(c, run, po, product, approved, prior):
 
 
 def exercise_receipts(c, a, p3, q3, b, p4, q4):
+    legacy_receipt(c, p4)
     reject(c, p4, 4, q4-1, 54720)
+    almost = Decimal(q4) - Decimal("0.000000001")
+    reject(c, p4, 4, almost, 54720)
+    check(one(c, """SELECT TOP (1) counted_qty FROM dbo.restock_feedback
+        WHERE purchase_id=? ORDER BY feedback_id DESC""", p4) == (almost,), "拒收实点量被舍入")
     train(c)
     call(c, PROPOSE, allowed=(54703,))
     call(c, RECEIVE, 2, 1, 10, 2, allowed=(54717,))
@@ -393,6 +439,16 @@ def main():
         p3, q3 = exercise_transit(c, a)
         b, p4, q4 = exercise_approval(c, a)
         exercise_receipts(c, a, p3, q3, b, p4, q4)
+        # 普通请求不挂预测，仍允许按原流程下单并收货。
+        rid, = one(c, "EXEC dbo.WebRequestRestock 5,1,2")
+        call(c, "EXEC dbo.WebOrderRestock ?,1,2,15,3", rid)
+        po, = one(c, "SELECT purchase_id FROM dbo.WebRestockRequest WHERE request_id=?", rid)
+        before = snapshot(c, po)
+        call(c, "EXEC dbo.WebReceiveStoreOrder ?,2", po)
+        after = snapshot(c, po)
+        check(after[0] == "RECEIVED" and after[5] == before[5]+1 and after[-2:] == (1, 0),
+              "普通单应沿用原流程，只新增一条入库流水")
+        print("PASS 普通申请、旧下单、网页收货仍可用")
         print("PASS 第17周单据、在途、审批、回滚、双会话和追溯", db, flush=True)
 
 

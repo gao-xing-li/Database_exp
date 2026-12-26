@@ -6,6 +6,27 @@ IF @@TRANCOUNT=0 OR OBJECT_ID('dbo.restock_day','U') IS NULL
     THROW 54730, N'请先在开发库安装事务中部署补货表。', 1;
 GO
 
+-- 仅第 17 周安装。旧过程仍能处理普通单。预测单只能由经过前置检查的过程更新。
+-- 以实际执行身份区分调用链，调用者不能用参数、嵌套层数或会话标记声明已通过检查。
+CREATE OR ALTER TRIGGER dbo.Stage4ProtectRequest ON dbo.WebRestockRequest
+AFTER UPDATE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF USER_NAME()<>N'Stage4RestockWriter' AND EXISTS (
+        SELECT 1 FROM inserted i JOIN dbo.restock_decision d ON d.request_id=i.request_id)
+        THROW 54723, N'预测补货申请必须通过 Stage4Approve 审批或批零。', 1;
+END;
+GO
+CREATE OR ALTER TRIGGER dbo.Stage4ProtectPurchase ON dbo.PurchaseOrder
+AFTER UPDATE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF USER_NAME()<>N'Stage4RestockWriter' AND EXISTS (
+        SELECT 1 FROM inserted i JOIN dbo.restock_decision d ON d.purchase_id=i.purchase_id)
+        THROW 54724, N'预测采购单必须在结束采购后通过 Stage4Receive 验收。', 1;
+END;
+GO
+
 -- 两个集合各有主键。限定键的范围并核对行数，即可排除缺少、重复和多余的键。
 CREATE OR ALTER VIEW dbo.Stage4LatestPrediction AS
 WITH valid AS (
@@ -115,6 +136,17 @@ BEGIN
 END;
 GO
 
+-- 去除首尾空白，保留正文及其中的分隔符。普通 TRIM 默认只去半角空格。
+CREATE OR ALTER FUNCTION dbo.Stage4TrimNote(@note nvarchar(max))
+RETURNS nvarchar(max)
+AS
+BEGIN
+    DECLARE @spaces nvarchar(32)=N' '+NCHAR(9)+NCHAR(10)+NCHAR(11)+NCHAR(12)+NCHAR(13)
+        +NCHAR(160)+NCHAR(12288)+NCHAR(8203)+NCHAR(65279);
+    RETURN NULLIF(TRIM(@spaces FROM @note), N'');
+END;
+GO
+
 -- 批正量前，每张逾期或未知 ETA 的采购单都要有一条明确的核实依据。
 -- 示例 [{"purchase_id":2,"conclusion":"NOT_IN_TIME","evidence":"电话确认开店前不能到货"}]
 CREATE OR ALTER PROCEDURE dbo.Stage4CheckTransit @transit nvarchar(max),@note nvarchar(max)
@@ -135,7 +167,7 @@ BEGIN
            JSON_VALUE([value],'$.conclusion'),JSON_VALUE([value],'$.evidence')
     FROM OPENJSON(@note);
     IF EXISTS (SELECT 1 FROM @notes WHERE id IS NULL OR conclusion IS NULL OR conclusion<>N'NOT_IN_TIME'
-               OR NULLIF(LTRIM(RTRIM(evidence)),N'') IS NULL)
+               OR dbo.Stage4TrimNote(evidence) IS NULL)
        OR EXISTS (SELECT id FROM @notes GROUP BY id HAVING COUNT(*)>1)
        OR EXISTS (SELECT id FROM @missing EXCEPT SELECT id FROM @notes)
        OR EXISTS (SELECT id FROM @notes EXCEPT SELECT id FROM @missing)
@@ -192,7 +224,7 @@ BEGIN
                     SET @product+=1;
                     CONTINUE;
                 END;
-                ELSE IF @net=0 SET @reason=N'当前库存及有效在途已满足需求。';
+                ELSE IF @net=0 SET @reason=N'首次决定时库存及有效在途已满足需求。如有盘亏，请先发布新批再申请。';
                 ELSE
                 BEGIN
                     INSERT dbo.WebRestockRequest(product_id,proposed_qty,requested_by)
@@ -226,9 +258,10 @@ END;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.Stage4Approve
-    @request_id int,@manager_actor int,@approved_qty decimal(28,8),
-    @supplier_id int=NULL,@unit_cost decimal(19,4)=NULL,
+    @request_id int,@manager_actor int,@approved_qty decimal(38,18),
+    @supplier_id int=NULL,@unit_cost decimal(38,18)=NULL,
     @reason nvarchar(max)=NULL,@transit_note nvarchar(max)=NULL
+WITH EXECUTE AS 'Stage4RestockWriter'
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -258,7 +291,7 @@ BEGIN
         IF @approved_qty IS NULL OR @approved_qty NOT BETWEEN 0 AND 2147483647 OR @approved_qty<>FLOOR(@approved_qty)
             THROW 54707, N'批准量应为非负整数，且不能超过 int 上限。', 1;
         SET @qty=CONVERT(int,@approved_qty);
-        SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'');
+        SET @reason=dbo.Stage4TrimNote(@reason);
         IF DATALENGTH(@reason)>1000 THROW 54713, N'审批原因最多 500 个字符。', 1;
         IF @qty>0
         BEGIN
@@ -287,6 +320,9 @@ BEGIN
             IF @issue IS NOT NULL THROW 54705, @issue, 1;
             IF @status<>'ON_SALE' THROW 54709, N'已下架商品不能批准采购。', 1;
             IF @net=0 THROW 54711, N'已无现场净需求，请批零结案。', 1;
+            -- 同一事务中已锁定实存。此处阻止下单时就不可能整单入库的数量。
+            IF CONVERT(bigint,@on_hand)+@qty>2147483647
+                THROW 54725, N'当前实存加批准量超出库存容量，请减少批准量。', 1;
             IF @unit_cost IS NULL OR @unit_cost<=0 OR @unit_cost>99999999.99 OR @unit_cost<>ROUND(@unit_cost,2)
                OR NOT EXISTS (SELECT 1 FROM dbo.Supplier WITH(UPDLOCK,HOLDLOCK)
                               WHERE supplier_id=@supplier_id AND supplier_status='ACTIVE')
@@ -362,7 +398,8 @@ END;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.Stage4Receive
-    @purchase_id int,@product_id int,@counted_qty decimal(28,8),@warehouse_actor int
+    @purchase_id int,@product_id int,@counted_qty decimal(38,18),@warehouse_actor int
+WITH EXECUTE AS 'Stage4RestockWriter'
 AS
 BEGIN
     SET NOCOUNT ON;

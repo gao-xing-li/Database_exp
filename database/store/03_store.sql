@@ -89,21 +89,31 @@ CREATE OR ALTER PROCEDURE dbo.WebOrderRestock @request int,@qty int,@supplier in
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    DECLARE @product int,@id int;
-    BEGIN TRANSACTION;
-    EXEC dbo.WebCheckPresaleEmployee @actor,N'店长/管理员';
-    SELECT @product=product_id FROM dbo.WebRestockRequest WITH(UPDLOCK,HOLDLOCK) WHERE request_id=@request AND decided_by IS NULL;
-    IF @product IS NULL OR @qty<0 OR @cost<=0 OR NOT EXISTS(SELECT 1 FROM dbo.Supplier WHERE supplier_id=@supplier AND supplier_status='ACTIVE')
-        THROW 53402,N'核对待处理申请、供应商与数量。',1;
-    IF @qty>0
-    BEGIN
-        SELECT @id=ISNULL(MAX(purchase_id),0)+1 FROM dbo.PurchaseOrder WITH(UPDLOCK,HOLDLOCK);
-        INSERT dbo.PurchaseOrder(purchase_id,purchase_no,supplier_id,purchase_type,created_by,purchase_status)
-        VALUES(@id,CONCAT('WSPO',@id),@supplier,'RESTOCK',@actor,'ORDERED');
-        INSERT dbo.PurchaseOrderItem(purchase_id,product_id,ordered_qty,unit_cost) VALUES(@id,@product,@qty,@cost);
-    END;
-    UPDATE dbo.WebRestockRequest SET purchase_id=@id,decided_by=@actor WHERE request_id=@request;
-    COMMIT;
+    SET IMPLICIT_TRANSACTIONS OFF;
+    DECLARE @product int,@id int,@own bit=IIF(@@TRANCOUNT=0,1,0);
+    -- 独立调用时自行收尾。外层审批需等预测决策也写入后再一起提交。
+    BEGIN TRY
+        IF @own=1 BEGIN TRANSACTION;
+        ELSE SAVE TRANSACTION WebOrderRestock;
+        EXEC dbo.WebCheckPresaleEmployee @actor,N'店长/管理员';
+        SELECT @product=product_id FROM dbo.WebRestockRequest WITH(UPDLOCK,HOLDLOCK) WHERE request_id=@request AND decided_by IS NULL;
+        IF @product IS NULL OR @qty<0 OR @cost<=0 OR NOT EXISTS(SELECT 1 FROM dbo.Supplier WHERE supplier_id=@supplier AND supplier_status='ACTIVE')
+            THROW 53402,N'核对待处理申请、供应商与数量。',1;
+        IF @qty>0
+        BEGIN
+            SELECT @id=ISNULL(MAX(purchase_id),0)+1 FROM dbo.PurchaseOrder WITH(UPDLOCK,HOLDLOCK);
+            INSERT dbo.PurchaseOrder(purchase_id,purchase_no,supplier_id,purchase_type,created_by,purchase_status)
+            VALUES(@id,CONCAT('WSPO',@id),@supplier,'RESTOCK',@actor,'ORDERED');
+            INSERT dbo.PurchaseOrderItem(purchase_id,product_id,ordered_qty,unit_cost) VALUES(@id,@product,@qty,@cost);
+        END;
+        UPDATE dbo.WebRestockRequest SET purchase_id=@id,decided_by=@actor WHERE request_id=@request;
+        IF @own=1 COMMIT;
+    END TRY
+    BEGIN CATCH
+        IF @own=1 AND XACT_STATE()<>0 ROLLBACK;
+        ELSE IF @own=0 AND XACT_STATE()=1 ROLLBACK TRANSACTION WebOrderRestock;
+        THROW;
+    END CATCH;
     SELECT @id AS purchase_id;
 END;
 GO
