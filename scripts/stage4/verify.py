@@ -7,11 +7,12 @@ import re
 import sys
 import tempfile
 
-from db import DB, ROOT
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "analytics/common"))
+from db import DB, REPO, EVIDENCE
 
-Q = ROOT / "第14周"
-DATA = ROOT / "第15周/data"
-sys.path[:0] = [str(Q), str(DATA.parent)]
+Q = REPO / "analytics/nl2sql"
+DATA = EVIDENCE / "第15周/data"
+sys.path[:0] = [str(Q), str(REPO / "analytics/dataset")]
 from replay import query, reader, reviewed, run
 from export import export, require
 
@@ -30,7 +31,7 @@ def check_demo(run_expected):
     require(hashlib.sha256(fix.encode()).hexdigest() ==
             "6bf843db5d9402c973a2c4d65ba17cb5166a9f83796dd01f58ece32d3c63e244", "修正版有变化")
     for name, qid in [("01-refund", "Q14"), ("02-arrival", "Q15"), ("03-columns", "Q01")]:
-        sql = (ROOT / "实机复现" / f"{name}.sql").read_text(encoding="utf-8-sig")
+        sql = (EVIDENCE / "实机复现" / f"{name}.sql").read_text(encoding="utf-8-sig")
         statements = [s.strip() for s in re.sub(r"--[^\n]*", "", sql).split(";") if s.strip()]
         expected = [r[qid] for r in rounds]
         if qid == "Q01":
@@ -72,7 +73,7 @@ if __name__ == "__main__":
         result = run(n)
         require(result["executed"] == 15 and {k for k, row in result["results"].items()
                                              if not row["correct"]} == errors, f"第 {n} 轮得分变化")
-        require(json.loads(json.dumps(result, default=str)) == read_json(Q / f"r{n}/results.json"),
+        require(json.loads(json.dumps(result, default=str)) == read_json(EVIDENCE / "第14周" / f"r{n}/results.json"),
                 f"第 {n} 轮实测结果与保留记录不符")
     check_demo(result["results"]["Q01"]["expected"])
     check_data()

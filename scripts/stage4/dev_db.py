@@ -7,8 +7,11 @@ import os
 from pathlib import Path
 import re
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "analytics/common"))
 import db
-from db import DB, REPO, ROOT
+from db import DB, REPO
 
 
 def check_target():
@@ -68,8 +71,8 @@ def run_file(conn, path):
 
 def install(conn, week):
     files = {
-        "16": [ROOT / "第16周/prediction_schema.sql"],
-        "17": [ROOT / "第17周/restock_schema.sql", ROOT / "第17周/restock_transaction.sql"],
+        "16": [REPO / "analytics/prediction/prediction_schema.sql"],
+        "17": [REPO / "database/restock/restock_schema.sql", REPO / "database/restock/prediction_restock.sql"],
     }[week]
     check_connection(conn)
     if conn.execute("SELECT @@TRANCOUNT").fetchval():
@@ -89,7 +92,7 @@ def demo(conn):
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     directory = REPO / "output" / "第四阶段" / f"demo-{db.SUFFIX}-{stamp}"
     directory.mkdir(parents=True, exist_ok=False)
-    results = run_file(conn, ROOT / "第17周/demo.sql")
+    results = run_file(conn, Path(__file__).with_name("demo.sql"))
     if not results or results[-1]["columns"][0] != "demo_result" or results[-1]["rows"][0][0] != "PASS":
         raise RuntimeError("未读到演示的最终验收结果，请核对库内状态")
     with (directory / "demo.json").open("x", encoding="utf-8") as f:

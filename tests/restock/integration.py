@@ -1,7 +1,7 @@
 """一次性副本的第 17 周集成测试。不复用开发演示库。
 
 在第四阶段提交目录建库、verify、安装 16 和 17 后运行
-python 第17周/测试/integration.py --test-id <与 STAGE4_ID 相同的测试后缀>
+python tests/restock/integration.py --test-id <与 STAGE4_ID 相同的测试后缀>
 依赖 dev_db.connect 的三项选库检查。写入夹具、真实预测和采购，保留现场供对账。
 """
 import argparse
@@ -16,7 +16,7 @@ import sys
 from threading import Barrier
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts/stage4"))
 from dev_db import connect
 
 PROPOSE = "EXEC dbo.Stage4Propose '20261224','spot-20261223-v1',2"
@@ -89,7 +89,7 @@ def selected(c):
 
 def train(c):
     last, = one(c, 'SELECT ISNULL(MAX(run_id),0) FROM dbo.prediction_run')
-    subprocess.run([sys.executable, "-B", str(ROOT / "第16周/train_predict.py")],
+    subprocess.run([sys.executable, "-B", str(ROOT / "analytics/prediction/train_predict.py")],
                    cwd=ROOT, check=True)
     run, top, n = selected(c)
     check(run == top and n == 6 and run > last, ("未选中新批次", run, top, n, last))

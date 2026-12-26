@@ -5,13 +5,13 @@ from pathlib import Path
 import sys
 import unittest
 
-WEEK = Path(__file__).resolve().parents[1]
+WEEK = Path(__file__).resolve().parents[2] / "analytics/prediction"
 sys.path.insert(0, str(WEEK))
 from features import build_samples
 
 
 def read_rows(name):
-    with (WEEK.parent / "第15周" / "data" / name).open(encoding="utf-8-sig", newline="") as f:
+    with (WEEK.parents[1] / "experiments/第四阶段/第15周" / "data" / name).open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     for row in rows:
         row["sale_date"] = date.fromisoformat(row["sale_date"])

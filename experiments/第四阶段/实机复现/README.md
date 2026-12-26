@@ -1,6 +1,6 @@
 # 本机操作记录与查询截图
 
-2026-12-24 首次实验的基线分支 `预购功能增加`，提交 `36120aa`。本轮使用本机时间 UTC+8。原始归档库为 `AnimeGoodsStoreDB_Week6_Stage4_1224R002`。原第三阶段 A、B 库未重放，未修改 Web 业务。所有脚本从[第四阶段入口](../README.md)复现。
+2026-12-24 首次实验的基线分支 `预购功能增加`，提交 `36120aa`。本轮使用本机时间 UTC+8。原始归档库为 `AnimeGoodsStoreDB_Week6_Stage4_1224R002`。原第三阶段 A、B 库未重放，未修改 Web 业务。下文保留 12 月 24–25 日的实机证据。复现时按[第四阶段入口](../README.md#运行环境与新建独立副本)在项目根目录打开 PowerShell，用本机实际后缀替换示例。
 
 ## SSMS 原图与查询脚本
 
@@ -17,11 +17,13 @@
 
 2026-12-25 在 `e7f51eb` 基础上，从 Git 暂存区取出本阶段代码和[前期 20 份 SQL](../README.md#前期依赖与执行顺序)，使用 `STAGE4_ID=1225GH01` 在新库从零安装。两轮 30 个实际结果和原始归档逐项一致。Q01 的单独修正通过，六份 CSV 与原始文件逐字节一致。复验只重放已保存的查询，没有再次调用模型。
 
-[查询展示脚本](result_view.py) 连接当前专用副本，跳过四份脚本首行固定库名的 USE，其余查询逐份执行。可在已通过复验的环境下，从仓库根目录运行以下命令。使用自选副本时沿用建库时的 `STAGE4_ID`。
+[查询展示脚本](result_view.py) 连接当前专用副本，跳过四份脚本首行固定库名的 USE，其余查询逐份执行。运行以下命令前，先在[已复验的基线库](../README.md#已有实验库时复查)核对后缀。
 
 ```powershell
-$view = "output/playwright/查询-$(Get-Date -Format yyyyMMdd-HHmmss)"
-& $py 第四阶段提交/实机复现/result_view.py --out $view
+$py = '.\.venv-stage4\Scripts\python.exe'
+$env:STAGE4_ID = 'W16REF01'
+$view = "output/第四阶段/查询-$(Get-Date -Format yyyyMMdd-HHmmss)"
+& $py experiments/第四阶段/实机复现/result_view.py --out $view
 ```
 
 用浏览器打开生成的四个 HTML 即可查看。补充截图取自 Chrome 中各页的 `main` 区域，使用 Playwright CLI 的 `screenshot main`。查看页面和运行常规复验均无需安装 Playwright。
@@ -29,13 +31,13 @@ $view = "output/playwright/查询-$(Get-Date -Format yyyyMMdd-HHmmss)"
 ## 在 SSMS 重拍
 
 1. 打开 SQL Server Management Studio 19.3.4.0，选择 Database Engine。本机地址为 `127.0.0.1,1433`，选择 Windows 身份连接。
-2. 按 Ctrl+O，打开上表四份 UTF-8 BOM 脚本。每个窗口顶部 USE 指向本轮专用库。用其他副本时，先把第一行库名改成该副本名。下列脚本仅选择数据库、设置 NOCOUNT 和查询数据。
+2. 按 Ctrl+O，打开上表四份 UTF-8 BOM 脚本。每个窗口顶部 USE 指向本轮专用库。用其他副本时，只在 SSMS 查询窗口临时修改第一行库名，不要保存到归档脚本。下列脚本仅选择数据库、设置 NOCOUNT 和查询数据。
 3. 依次切换标签页，确认没有选中局部文字，按 F5。核对底部成功提示、库名和网格。第 02 份可用 Ctrl+End 让第二轮分配公式和两组结果同时可见。以 SSMS 单窗口截图，避免捕获其他应用。
 4. 本次在本机 `output/第四阶段/SSMS-1224R002/` 保存的四份原图已原样归档至 [SSMS原图](SSMS原图/)。后续重拍请以新的实验库后缀另建目录，保留本次记录。
 
 ## 2026-12-24 实测次序及故障处理
 
-下表中的日志均在本机 `output/第四阶段/` 目录。
+下表中的日志名记录当时本机 `output/第四阶段/` 下的文件，交付包不包含本机日志。
 
 | 本机时间 | 操作与复现要点 |
 | --- | --- |
@@ -70,13 +72,13 @@ $view = "output/playwright/查询-$(Get-Date -Format yyyyMMdd-HHmmss)"
 - `D25TST01` 用于第 16 周失败测试。初次调试第 17 周时发现没有在途订单的商品快照为 NULL，改为空数组，换新库完整复测。
 - `D25TST02` 由空库重建，通过原版复验后独立安装第 16、17 周，完整集成测试通过。两次测试摘录见[预测](../第16周/结果/集成测试摘录.txt)与[补货](../第17周/结果/集成测试摘录.txt)。
 
-**只读重生成结果页**　在仓库根目录使用安装了 pyodbc 的解释器。以下为本机后缀，换机后改成[重新演示](../README.md#预测与普通补货)所用的两个库。每次指定新输出目录。也可以在 SSMS 选中对应副本，直接运行 05–07 查询。
+**只读重生成结果页**　在仓库根目录使用安装了 pyodbc 的解释器。05–06 需要[完成入库的开发库](../README.md#预测与普通补货)，07 需要[完成第 17 周集成测试的独立测试库](../README.md#自动化测试)。以下沿用第四阶段入口中的示例后缀。每次指定新输出目录。也可以在 SSMS 选中对应副本，直接运行 05–07 查询。
 
 ```powershell
-$py = '.\第四阶段提交\.venv\Scripts\python.exe'
+$py = '.\.venv-stage4\Scripts\python.exe'
 $run = "output/第四阶段/展示-$(Get-Date -Format yyyyMMdd-HHmmss)"
-$env:STAGE4_ID = 'D25DEV01'
-& $py 第四阶段提交/实机复现/result_view.py --group demo --out "$run/demo"
-$env:STAGE4_ID = 'D25TST02'
-& $py 第四阶段提交/实机复现/result_view.py --group test --out "$run/test"
+$env:STAGE4_ID = 'W16DEV01'
+& $py experiments/第四阶段/实机复现/result_view.py --group demo --out "$run/demo"
+$env:STAGE4_ID = 'W17TST01'
+& $py experiments/第四阶段/实机复现/result_view.py --group test --out "$run/test"
 ```

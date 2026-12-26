@@ -1,22 +1,27 @@
 """仅创建新库。安装与工作台同源的对象，不创建服务器登录，不接入现用 Web。"""
 from contextlib import closing
 from datetime import datetime
-from db import DB, REPO, ROOT, connect, execute, script
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "analytics/common"))
+from db import BASE, DB, REPO, connect, execute, script
 
 
 def prepare():
-    base = REPO / "第1-4周业务产出"
-    web = REPO / "第7-9周业务产出/sql"
-    stage3 = REPO / "第三阶段提交/代码"
-    week15 = ROOT / "第15周"
-    sources = [next(base.glob(f"{i:02}_*.sql")) for i in range(1, 8)]
-    sources.extend([REPO / "第六周业务产出/migration.sql", web / "01_web_security.sql"])
-    sources.extend(stage3 / f"{name}.sql" for name in (
-        "inventory_schema", "sales_schema", "sales_views", "function", "procedure",
-        "trigger", "order_transaction", "restock_transaction", "recursive_query"))
-    tail = [web / "02_presale.sql", web / "03_store.sql", week15 / "calendar.sql",
-            week15 / "history.sql", week15 / "presale.sql", week15 / "feature_dataset.sql",
-            ROOT / "第14周/reader.sql"]
+    database = REPO / "database"
+    dataset = REPO / "analytics/dataset"
+    # 这些对象按依赖顺序安装，子目录仅用于分工，不按文件名字典序重排。
+    sources = [next(BASE.glob(f"{i:02}_*.sql")) for i in range(1, 8)]
+    sources.extend(database / path for path in (
+        "migrations/migration.sql", "security/01_web_security.sql",
+        "inventory/inventory_schema.sql", "sales/sales_schema.sql", "sales/sales_views.sql",
+        "objects/function.sql", "objects/procedure.sql", "objects/trigger.sql",
+        "sales/order_transaction.sql", "restock/restock_transaction.sql", "queries/recursive_query.sql",
+    ))
+    tail = [database / "presale/02_presale.sql", database / "store/03_store.sql",
+            dataset / "calendar.sql", dataset / "history.sql", dataset / "presale.sql",
+            dataset / "feature_dataset.sql", REPO / "analytics/nl2sql/reader.sql"]
     for path in sources + tail:
         if not path.is_file():
             raise FileNotFoundError(path)

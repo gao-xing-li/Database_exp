@@ -1,25 +1,29 @@
 # 第 16 周 · 从每日现货销量到补货建议
 
-从 `第四阶段提交/` 执行以下命令。先按[建库与复验说明](../README.md)准备并核对两个独立副本。基线库保留第 14、15 周样例，只在开发库安装与写入。Python 环境需要 pyodbc、scikit-learn 和 SQL Server ODBC Driver 18。
+在项目根目录打开 PowerShell。先按[建库与复验说明](../README.md#运行环境与新建独立副本)准备基线库，按[预测与普通补货](../README.md#预测与普通补货)另建开发库。基线库保留第 14、15 周样例，只在开发库安装与写入。Python 环境需要 pyodbc、scikit-learn 和 SQL Server ODBC Driver 18。
 
 ## 运行和复查
 
-在同一 PowerShell 窗口设置三个环境变量。将示例后缀替换为实际值，写入库全名从开发库的建库输出独立核对。
+下面是单独运行第 16 周的方法。若已按第四阶段入口完成演示，可直接查看已写回的批次，无需重复安装。将示例后缀替换为实际值，写入库全名从开发库的 `READY` 行独立核对。
 
 ```powershell
+$py = '.\.venv-stage4\Scripts\python.exe'
+$env:PYTHONUTF8 = '1'
 $env:STAGE4_BASE_ID = 'W16REF01'
 $env:STAGE4_ID = 'W16DEV01'
 $env:STAGE4_WRITE_DB = 'AnimeGoodsStoreDB_Week6_Stage4_W16DEV01'
-python dev_db.py install 16   # 仅第一次安装时执行
+& $py scripts/stage4/dev_db.py install 16   # 仅第一次安装时执行
 if ($LASTEXITCODE -ne 0) { throw '请检查建库与安装结果' }
-python 第16周/train_predict.py
+& $py analytics/prediction/train_predict.py
 ```
 
 [训练入口](../../../analytics/prediction/train_predict.py)为每次运行申请一个新的 `run_id`。在 SSMS 中选中开发库，执行[查看预测.sql](../../../tests/prediction/查看预测.sql)，可以按该编号核对输入范围、108 条测试记录、误差和 6 条预测。结果表保存写回当时的库存快照，补货入库后仍可复算当时的建议。
 
-成功后在仓库的 `output/第四阶段/<库后缀>-run<编号>-<时间>/` 生成运行、评估、预测三个 CSV 和两种方法的 `metrics.csv`。重导用 `python 第16周/train_predict.py --export 2`，将 2 替换成实际编号。该操作不新增批次，失败运行只导出状态和原因。
+成功后在仓库的 `output/第四阶段/<库后缀>-run<编号>-<时间>/` 生成运行、评估、预测三个 CSV 和两种方法的 `metrics.csv`。重导用 `& $py analytics/prediction/train_predict.py --export 2`，将 2 替换成实际编号。该操作不新增批次，失败运行只导出状态和原因。
 
 ## 如何得到建议
+
+[预测模块](../../../analytics/prediction/)中的四个文件按以下顺序协作。
 
 ```text
 SQL Server  Stage4DailySales + Stage4Calendar
@@ -39,8 +43,8 @@ prediction_schema.sql   核对回测、预测和库存后原子发布
 
 ## 测试
 
-- 离线运行 `python -B -m unittest discover -s 第16周/测试 -p 'test_*.py' -v`。冻结 CSV 模拟数据库输入，覆盖时间窗口、标签扰动、错误数据、精度和库存边界。
-- [数据库测试](../../../tests/prediction/integration.py)使用单独的测试库。建库、复验、安装 16 后，把 `STAGE4_ID` 和 `STAGE4_WRITE_DB` 切到该测试库，执行 `python 第16周/测试/integration.py --test-id $env:STAGE4_ID`。测试追加两次正常运行，并分别在发布时制造缺一条结果、商品下架。两次失败均应留下原因，评估和预测行数为零，下架改动应回滚。请勿在基线库或演示库执行。
+- 离线运行 `& $py -B -m unittest discover -s tests/prediction -p 'test_*.py' -v`。冻结 CSV 模拟数据库输入，覆盖时间窗口、标签扰动、错误数据、精度和库存边界。
+- [数据库测试](../../../tests/prediction/integration.py)使用单独的测试库。按[自动化测试](../README.md#自动化测试)新建测试库，核对 `STAGE4_ID` 和 `STAGE4_WRITE_DB` 后部署第 16 周对象，运行 `tests/prediction/integration.py`。测试追加两次正常运行，并分别在发布时制造缺一条结果、商品下架。两次失败均应留下原因，评估和预测行数为零，下架改动应回滚。请勿在基线库或演示库执行。
 
 ## 实测与局限
 

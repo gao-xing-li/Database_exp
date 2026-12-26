@@ -9,7 +9,7 @@ from pathlib import Path
 from features import DAYS, PRODUCTS
 
 
-FROZEN = Path(__file__).resolve().parents[1] / "第15周" / "data"
+FROZEN = Path(__file__).resolve().parents[2] / "experiments/第四阶段/第15周" / "data"
 INT_MAX = 2**31 - 1
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "analytics/prediction"))
 from features import build_samples
 from forecast import check_frozen, decimal8, fit_and_forecast, metrics, suggestion
 from test_features import read_rows

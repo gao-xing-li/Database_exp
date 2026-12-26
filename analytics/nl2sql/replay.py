@@ -9,8 +9,8 @@ import sys
 from generate import HERE, questions, request
 from reference import reference
 
-sys.path.insert(0, str(HERE.parent))
-from db import DB, connect
+sys.path.insert(0, str(HERE.parent / "common"))
+from db import DB, EVIDENCE, connect
 
 # 按 main、presale 顺序固定已核对的原始响应。新生成的 SQL 必须先另行审阅。
 REVIEWED = {
@@ -24,7 +24,7 @@ REVIEWED = {
 def reviewed(n):
     queries = {}
     for batch, digest in zip(("main", "presale"), REVIEWED[n]):
-        folder = HERE / f"r{n}"
+        folder = EVIDENCE / "第14周" / f"r{n}"
         if batch == "presale":
             folder /= batch
         raw = (folder / "raw.json").read_bytes()

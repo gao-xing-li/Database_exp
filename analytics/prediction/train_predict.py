@@ -11,7 +11,7 @@ import platform
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/stage4"))
 from dev_db import DB, REPO, connect
 from features import DAYS, PRODUCTS, VERSION, build_samples
 from forecast import check_frozen, fit_and_forecast, metrics, suggestion
