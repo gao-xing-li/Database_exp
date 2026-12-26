@@ -1,0 +1,15 @@
+# 数据库数据调用与补货应用 · 第四阶段作业 v3.0
+
+**郑立峰、李维政**　单门店周边商品经营系统，第 14–17 周。请完整解压，在本文件所在目录打开 PowerShell。两条流程使用独立实验库，无需启动门店网站或访问原仓库。版本见 [VERSION.txt](VERSION.txt)。
+
+[阶段报告 PDF](reports/第四阶段/第四阶段实验报告.pdf) · [组内分工](docs/小组分工.md) · [课堂展示和原图](experiments/第四阶段/实机复现/README.md) · [AI 辅助记录](experiments/第四阶段/ai_log.md) · [任务书](docs/课程要求/第14-17周/)
+
+| 评分内容 | 对应文件和复验方法 |
+| --- | --- |
+| 第 14 周自然语言转 SQL | [模式与提示](analytics/nl2sql/) · [首轮](experiments/第四阶段/第14周/r1/) · [第二轮](experiments/第四阶段/第14周/r2/) · [逐题核对](experiments/第四阶段/第14周/逐题核对.md)。按下文建库并运行 verify，复验归档 SQL 无需模型账号。 |
+| 第 15 周数据集 | [生成脚本](analytics/dataset/) · [数据说明](experiments/第四阶段/第15周/数据说明.md) · [训练集、测试集与质量检查](experiments/第四阶段/第15周/data/)。共 540 行，前 72 天训练，后 18 天回测。 |
+| 第 16 周训练预测 | [train_predict.py](analytics/prediction/train_predict.py) · [误差与运行记录](experiments/第四阶段/第16周/README.md)。按下文另建可写副本，训练两次以核对历史批次。 |
+| 第 17 周采购与收货 | [预测补货](database/restock/prediction_restock.sql) · [演示](scripts/stage4/demo.sql) · [反馈、回滚与并发](experiments/第四阶段/第17周/README.md)。P004 少送时拒收，补齐后库存从 4 到 8。 |
+| 前期代码 | [七份指定 SQL 和并发实验](#学期代码索引)。第 13 周原始双会话用例限定第三阶段 A 库，初始化和清理脚本分别在 `tests/stage3/` 与 `tests/concurrency/`。要从零重放旧工作台和并发实验，请用完整项目包。 |
+
+**先看下文的环境与新建副本，再依次运行预测与普通补货。** 建库先装上游对象，单独的测试库用于故障和并发验证。输入输出和训练代码结构图见[前期依赖与执行顺序](#前期依赖与执行顺序)。

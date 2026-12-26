@@ -1,45 +1,67 @@
-# Database_exp · 单门店周边商品经营系统
+# 单门店周边商品经营系统
 
-**第四阶段在 `14-17周阶段` 分支开发。** 第 14–15 周已保存两轮自然语言转 SQL 结果和 90 天现货销量数据。第 16–17 周已在独立 SQL Server 副本完成次日预测、补货、回滚与双会话测试，暂不接入 Web。见[阶段报告](reports/第四阶段/第四阶段实验报告.md)和[课堂展示](experiments/第四阶段/实机复现/README.md#课堂展示顺序)。
+门店用 Web 工作台处理现货、预购、库存与采购。第四阶段在独立 SQL Server 副本上重放自然语言查询，再用 90 天现货销量预测次日需求，验证从补货建议到实际入库的全过程。两边复用建库脚本和整单入库过程，**预测实验不接入工作台**。
 
-从[第 16–17 周设计与交接](experiments/第四阶段/第16-17周交接.md)了解进度和分工。首次复现请检出完整仓库，按[第四阶段建库说明](experiments/第四阶段/README.md#运行环境与新建独立副本)准备副本。预测与补货写入开发库，基线库保留原库存供复验。
+[第四阶段报告 PDF](reports/第四阶段/第四阶段实验报告.pdf) · [课堂演示](experiments/第四阶段/实机复现/README.md) · [小组分工](docs/小组分工.md) · [AI 使用记录](experiments/第四阶段/ai_log.md) · [任务书与设计](docs/README.md)
 
 ## 从这里开始
 
-| 任务 | 入口 |
-| --- | --- |
-| 复现第 14–15 周自然语言查询和现货销量数据集 | [前期 20 份 SQL 依赖与独立建库步骤](experiments/第四阶段/README.md) · [两轮人工核对](experiments/第四阶段/第14周/人工核对练习.md) · [第 16 周数据接口](experiments/第四阶段/第15周/数据说明.md) |
-| 查第四阶段作业与证据 | [第 14–17 周任务书](docs/课程要求/第14-17周/) · [SSMS 原图和实机记录](experiments/第四阶段/实机复现/README.md) · [AI 辅助记录](experiments/第四阶段/ai_log.md) |
-| 维护原有 Web 工作台 | [按业务找网页、Python 和 SQL](web/01_架构与接口.md#当前工作台的调用链) |
-| 核对第 10–13 周课程任务 | [联合提交入口](experiments/第三阶段/README.md) · [四周要求与验收证据](experiments/第三阶段/结果/课程验收对照.md) · [预购操作与对账](experiments/第三阶段/结果/预购演示与验收.md) |
-| 修改或提交第三阶段报告 | [第三阶段源码](reports/第三阶段/main.tex) · [修订版 PDF](reports/第三阶段/第三阶段实验报告-修订版.pdf) · [编译说明](reports/第三阶段/README.md) |
-| 修改或提交第二阶段报告 | [第二阶段源码](reports/第二阶段/main.tex) · [正式 PDF](reports/第二阶段/第5-9周_阶段报告.pdf) · [独立提交说明](experiments/第二阶段/README.md) |
-| 查第一阶段模型、阶段决策和协作记录 | [建库与模型](experiments/第一阶段/README.md) · [设计索引](docs/README.md) · [历史报告与材料](experiments/第一阶段/README.md) |
+| 阶段 | 实验与复现 | 报告 |
+| --- | --- | --- |
+| 1–4 周 | [业务场景、表设计、约束和角色](experiments/第一阶段/README.md) · [建库原稿](database/base/) | [第一阶段](reports/第一阶段/main.pdf) |
+| 5–9 周 | [ER 模型、规范化及迁移](experiments/第二阶段/README.md) · [Web 操作手册](web/02_操作手册.md) | [第二阶段](reports/第二阶段/第5-9周_阶段报告.pdf) |
+| 10–13 周 | [存储过程、触发器、事务和双会话实验](experiments/第三阶段/README.md) · [预购验收](experiments/第三阶段/结果/预购演示与验收.md) | [第三阶段修订版](reports/第三阶段/第三阶段实验报告-修订版.pdf) |
+| 14–17 周 | [建库、两轮 SQL、销量预测与补货](experiments/第四阶段/README.md) · [逐题核对](experiments/第四阶段/第14周/逐题核对.md) · [数据说明](experiments/第四阶段/第15周/数据说明.md) | [第四阶段](reports/第四阶段/第四阶段实验报告.pdf) · [可编辑稿](reports/第四阶段/第四阶段实验报告.md) |
 
 ## 运行与验证
 
-以下命令用于**第三阶段及原有 Web 工作台**，从仓库根目录执行。第三阶段和预购补充保存在 `预购功能增加` 分支。首次准备 SQL Server 与 A 验收库见[换机步骤](experiments/第三阶段/结果/预购演示与验收.md#换一台-windows-电脑运行)。双击[打开门店工作台](scripts/stage3/run_store_demo.cmd)会检查 A 库版本并按需应用增量，业务按钮按角色读写数据。
+在包含本文件的根目录打开 PowerShell。各阶段可独立复验，先选目标再准备环境。原始 01 脚本会重建业务表，请使用专用实验库。
 
-| 要做的事 | 命令或入口 | 目标与影响 |
-| --- | --- | --- |
-| 查看已保存单据与数据库流水 | `python 第三阶段提交/打开A侧验收.py`；在 SSMS 运行[联合验收只读 SQL](experiments/第三阶段/结果/联合验收只读.sql) | 前者连接本机 1433 端口的既有 A 验收库，网址见终端；后者仅查询。兼容参数 `--web-only` 与默认行为相同。 |
-| 演示一笔新交易 | `python run_store_demo.py` | 优先使用配置指定的 A 验收库。升级失败后可使用隔离样例，演练数据随关闭而释放。隔离模式也需要连接 A 库。 |
-| 在指定的现有 A 库安装增量 | `python 第7-9周业务产出/scripts/upgrade_presale.py --config 第三阶段提交/acceptance.local.json` | 更新指定库的程序对象和授权。手动维护其他本机样例库可用[升级预购.ps1](scripts/stage3/升级预购.ps1)。 |
-| 重放 A 侧数据库实验 | 在重放专用 SQL Server 实例上运行 `python 第三阶段提交/打开A侧验收.py --replay` | 重置验收商品 P/Q、样例订单和相关流水。每次在 `output/验收重放/` 写新日志，保留历史实测。详见[A 侧验收说明](experiments/第三阶段/A侧交接.md)。 |
-| 复现第 7–9 周应用 | `python 第7-9周业务产出/run.py` | 使用应用的 `config.local.json` 或 `COURSE_CONFIG` 指定的配置，默认端口 5000。[该阶段验证记录](experiments/第二阶段/第7-9周/03_测试与验证记录.md) |
+### 复现第四阶段
+
+按[操作说明](experiments/第四阶段/README.md)准备 Python 3.13、ODBC Driver 18、本机 SQL Server 和 `analytics/requirements.txt`。先建只读复验用的基线副本，再另建可写副本。全程不需要 Web 账号，重放已有查询也无需模型账号。
+
+```text
+问题、模式与提示 → 两轮归档 SQL → 只读执行 → 独立核对
+基础库 → 日历与销量视图 → 训练集和测试集 → 逐日回测 → 次日预测
+                                             ↓
+库存、预留和在途 → 补货建议 → 申请和审批 → 整单验收 → 库存流水与反馈
+```
+
+预期两轮原始成绩为 13/15 和 14/15，Q01 单独修正后为 15/15。销量数据共 540 行，最后 108 行用于回测。[第 16 周](experiments/第四阶段/第16周/README.md)核对误差和建议量，[第 17 周](experiments/第四阶段/第17周/README.md)核对 P004 少送拒收、补齐后实存 4 到 8，以及故障回滚和双会话防重。
+
+### 复验早期数据库和 Web
+
+第 5、6 周按[独立建库说明](scripts/stage2/README.md)生成执行副本。两条命令只生成文件。输出在 `output/验收准备.local/`。
+
+```powershell
+python scripts/stage2/prepare_acceptance.py week5
+python scripts/stage2/prepare_acceptance.py week6
+```
+
+[第三阶段自动复验](tests/stage3/replay.py)使用 Windows 集成身份、ODBC Driver 18 和本机 SQL Server TCP 端口。账号需有建库、建库内用户、模拟用户及查看锁等待的权限。每次新建并保留随机后缀库，用 Flask 测试客户端和实际数据库检查五个账号、现货、预购、补货、报表与九组并发实验。不读取本机私有配置，不创建服务器登录。
+
+```powershell
+py -3.13 -m venv .venv
+$web = '.\.venv\Scripts\python.exe'
+& $web -m pip install -r web/requirements.txt -r web/requirements-windows.txt
+$env:DB_SERVER = '127.0.0.1'
+$env:DB_PORT = '1433'
+& $web -X utf8 tests/stage3/replay.py
+```
+
+**在浏览器展示门店**，首次使用按[换机安装与账号配置](experiments/第三阶段/结果/预购演示与验收.md#换一台-windows-电脑运行)准备独立 A 样例库。已有配套配置时运行 `& $web scripts/stage3/run_store_demo.py`。旧的 `--replay` 入口会重置 A 库测试数据，日常展示不要附加该参数。页面到 SQL 的调用关系见[架构与接口](web/01_架构与接口.md)。
 
 ## 目录约定
 
-下表描述当前工作区。已确认的[仓库整理与交付方案](docs/设计与决策/仓库整理与交付.md)另列迁移目标和独立验收标准。
-
-| 路径 | 维护职责与复制方向 |
+| 位置 | 用途 |
 | --- | --- |
-| [第四阶段提交/](experiments/第四阶段/README.md) | 第 14–17 周的维护源。建库与复验共用目录下的 `db.py`、`prepare.py`、`verify.py`。新增实现、测试和验收结果按周存放。 |
-| [docs/](docs/README.md) | 课程任务书、设计决策和分工索引。第四阶段的进度与业务决定集中记录在[交接文档](experiments/第四阶段/第16-17周交接.md)。 |
-| `第1-4周业务产出/`、`第五周业务产出/`、`第六周业务产出/` | 维护原始建模、设计与迁移。应用初始化仍读取第一阶段基础 SQL 和第六周迁移。 |
-| `第7-9周业务产出/` | 当前 Flask 应用维护源。页面、业务接口、初始化与升级脚本，以及预购和门店 SQL 均从这里改。 |
-| `第三阶段提交/代码/`、`第三阶段提交/测试/` | 当前第三阶段事务、函数、触发器与课程验收脚本的维护源。安装顺序见[准备脚本](scripts/stage3/prepare_stage3.py)。 |
-| `第三阶段提交/结果/`、`第三阶段提交/报告/` | 按周查[实测证据](experiments/第三阶段/结果/README.md)，在报告目录维护第三阶段正文。 |
-| 根目录[第三阶段提交 ZIP](第三阶段提交_郑立峰_李维政.zip) | 根据 `第三阶段提交/` 和必要的上游依赖生成，直接交给助教。 |
-| `第二阶段提交/` | 第 5–9 周的历史交付副本，保留供核对。后续只改对应维护源，第四阶段包与完整项目包从同一提交分别生成。 |
-| `report-stage2/`、根目录第二阶段 ZIP、`归档/` | 前者维护第二阶段报告源码；ZIP 保留第二阶段提交时的快照，归档保留历史报告、截图与讨论。 |
+| `database/` | 基础库、迁移、权限和业务对象。原始 00–05 使用 GB18030，06 起使用 UTF-8。 |
+| `web/` · `analytics/` | Flask 工作台与测试，独立的查询、数据集及预测模块。 |
+| `scripts/` · `tests/` | 安装、演示与验证入口，数据库断言和跨模块测试。 |
+| `docs/` · `experiments/` · `reports/` | 任务和设计、各阶段原始证据、报告与编辑源文件。旧截图中的路径反映当时环境。 |
+| `output/` | 本机生成的结果与验收记录。私有配置、口令和环境留在本机。 |
+
+## 仓库维护与交付
+
+维护时按模块改一份源文件。旧提交目录和历史版本可从 `7119f7a` 追溯。先提交要交付的内容，再在仓库根目录运行 `python scripts/package/build.py`。程序从同一个 Git 提交生成第四阶段作业和完整项目，输出至 `output/交付/`。文件范围、对应关系和验收记录见[仓库整理与交付](docs/设计与决策/仓库整理与交付.md)。个人课程总结由每位同学分别撰写。
