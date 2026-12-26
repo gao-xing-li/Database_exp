@@ -46,3 +46,7 @@ python scripts/stage2/prepare_acceptance.py week6
 ## 从这里返回
 
 [总说明](../../experiments/第二阶段/README.md) · [第5周验收](../../experiments/第二阶段/第五周/README.md) · [第6周验收](../../experiments/第二阶段/第六周/README.md) · [第7—9周验收](../../web/README.md)
+
+### 同一窗口连续验收
+
+请用没有未提交事务的新查询窗口。第 6 周文件 12 在复制期间开启 XACT_ABORT，成功或异常退出时恢复先前设置。文件 15 会故意触发权限错误，因此若会话初始设置为 ON，请先执行 `SET XACT_ABORT OFF`。遇到 3930 等非预期错误应停止执行，并确认正在使用本版本新生成的执行副本。

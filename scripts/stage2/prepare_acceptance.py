@@ -53,13 +53,18 @@ def build(stage):
         files.update({name: source(name, baseline) for name in SCRIPTS})
         files["10_新建目标库.sql"] = create_database(target)
         files["11_目标建表.sql"] = source(SCRIPTS[0], target)
-        copy_rows = "SET XACT_ABORT ON;\nBEGIN TRY\n    BEGIN TRAN;\n"
+        # 同一个 SSMS 窗口会沿用会话选项。避免 12 开启的 XACT_ABORT 干扰 15 的权限反例。
+        copy_rows = (
+            "DECLARE @was_on bit = IIF((@@OPTIONS & 16384) <> 0, 1, 0);\n"
+            "SET XACT_ABORT ON;\nBEGIN TRY\n    BEGIN TRAN;\n")
         copy_rows += "".join(
             f"    INSERT dbo.[{table}] SELECT * FROM [{baseline}].dbo.[{table}];\n"
             for table in TABLES)
         copy_rows += (
             "    COMMIT;\nEND TRY\nBEGIN CATCH\n"
-            "    IF @@TRANCOUNT > 0 ROLLBACK;\n    THROW;\nEND CATCH;\n")
+            "    IF @@TRANCOUNT > 0 ROLLBACK;\n"
+            "    IF @was_on = 0 SET XACT_ABORT OFF;\n    THROW;\nEND CATCH;\n"
+            "IF @was_on = 0 SET XACT_ABORT OFF;\n")
         files["12_复制全部基线数据.sql"] = in_database(target, copy_rows)
         for number, name in enumerate(SCRIPTS[4:], start=13):
             files[f"{number}_{name[3:]}"] = source(name, target)
