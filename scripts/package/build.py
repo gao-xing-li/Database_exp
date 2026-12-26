@@ -1,7 +1,8 @@
-"""从当前提交导出两份独立课程材料。只使用 Git 和 Python 标准库。"""
+"""从当前提交导出两份课程材料和一份独立的公开源码包。只使用 Git 和 Python 标准库。"""
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+import json
 import posixpath
 import re
 import subprocess
@@ -10,6 +11,7 @@ from urllib.parse import unquote
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[2]
+PUBLIC = "单门店经营系统源码"
 PHASE = "第四阶段作业_v3.0"
 FULL = "完整实验项目"
 ASSIGNMENTS = "docs/小组分工.md"
@@ -108,15 +110,73 @@ def prepare(source, full, commit):
     return files
 
 
+def prepare_public(source):
+    """只选运行所需的源码、合成样例和已核对查询，不从含身份信息的课程包删减。"""
+    files = {"README.md": source["scripts/package/公开源码说明.md.in"]}
+    for name, data in source.items():
+        path = PurePosixPath(name)
+        if (name.startswith(("web/", "database/", "analytics/", "tests/", "scripts/stage2/",
+                             "scripts/stage3/", "scripts/stage4/"))
+                and path.suffix in {".py", ".sql", ".js", ".css", ".html", ".cmd", ".ps1"}):
+            files[name] = data
+    for name in ("web/compose.yaml", "web/config.example.json", "web/requirements.txt",
+                 "web/requirements-windows.txt", "web/requirements-browser.txt", "analytics/requirements.txt",
+                 "analytics/nl2sql/questions.tsv", "analytics/nl2sql/schema.md",
+                 "analytics/nl2sql/prompt1.txt", "analytics/nl2sql/prompt2.txt"):
+        files[name] = source[name]
+
+    base = "experiments/第四阶段/"
+    for n in (1, 2):
+        root = f"{base}第14周/r{n}/"
+        files[root+"results.json"] = source[root+"results.json"]
+        for part in ("", "presale/"):
+            folder = root + part
+            raw = source[folder+"raw.json"]
+            files[folder+"raw.json"] = raw
+            run = json.loads(source[folder+"run.json"])
+            hashes = {k: run[k] for k in ("prompt_sha256", "raw_sha256")}
+            files[folder+"run.json"] = (json.dumps(hashes, indent=2)+"\n").encode()
+            for answer in json.loads(raw)["answers"]:
+                name = folder + answer["id"] + ".sql"
+                files[name] = source[name]
+    for item in ("calendar.csv", "feature_dataset.csv", "history.csv", "quality.json",
+                 "stock.csv", "train.csv", "test.csv"):
+        name = base + "第15周/data/" + item
+        files[name] = source[name]
+    for demo in ("01-refund.sql", "02-arrival.sql", "03-columns.sql"):
+        name = base + "实机复现/" + demo
+        sql = source[name].decode("utf-8-sig")
+        if not sql.startswith("USE [AnimeGoodsStoreDB_Week6_Stage4_"):
+            raise ValueError(f"请复核演示脚本的选库语句 {name}")
+        files[name] = ("SELECT DB_NAME() AS current_database;\n" + sql.split("\n", 1)[1]).encode()
+
+    # 从小组分工获取本组学号和姓名，避免把身份清单再抄一份。源码包内也不放 Git 提交号。
+    identities = re.findall(r"(?m)^(\S+)\s+计算机学院[^0-9\n]*(\d{8})", source[ASSIGNMENTS].decode())
+    if len(identities) != 2:
+        raise ValueError("请先核对小组分工中的身份信息再导出公开源码")
+    private = re.compile(r"(?i)C:[\\/]+Users[\\/]|/home/|/Users/|DESKTOP-[a-z0-9]+|"
+                         r"\bsk-[a-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+                         r"github\.com/|[a-z0-9_.+-]+@[a-z0-9_-]+\.[a-z]{2,}")
+    for name, data in files.items():
+        check_path(name)
+        enc = "gb18030" if re.match(r"database/base/0[0-5]_", name) else "utf-8-sig"
+        text = name + "\n" + data.decode(enc)
+        if private.search(text) or any(s in text for pair in identities for s in pair):
+            raise ValueError(f"公开包中有待核对的身份、路径或凭据信息 {name}")
+    markdown("README.md", files["README.md"].decode(), files)
+    return files
+
+
 def build():
     commit = git("rev-parse", "--verify", "HEAD").decode().strip()
     with tarfile.open(fileobj=BytesIO(git("archive", "--format=tar", commit)), mode="r:") as tar:
         source = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
-    bundles = {PHASE: prepare(source, False, commit), FULL: prepare(source, True, commit)}
-    output = ROOT / "output/交付" / commit[:7]
-    output.mkdir(parents=True, exist_ok=True)
+    bundles = {PHASE: prepare(source, False, commit), FULL: prepare(source, True, commit),
+               PUBLIC: prepare_public(source)}
     for title, files in bundles.items():
-        target = output / f"{title}_郑立峰_李维政.zip"
+        output = ROOT / "output" / ("公开源码" if title == PUBLIC else "交付") / commit[:7]
+        output.mkdir(parents=True, exist_ok=True)
+        target = output / (f"{title}.zip" if title == PUBLIC else f"{title}_郑立峰_李维政.zip")
         with BytesIO() as buffer:
             with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
                 for name, data in sorted(files.items()):

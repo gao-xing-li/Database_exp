@@ -1,0 +1,68 @@
+# 单门店经营系统
+
+本包提供 SQL Server 数据库、Flask 工作台、自然语言查询复验、销量预测和整单补货源码。商品、员工、会员、订单及联系方式是教学样例。附带两轮已核对的 SQL、模型回答与输入摘要、合成数据集和核对值，不含个人报告、截图、账号配置或版本库历史。
+
+在 Windows 上完整解压，从本文件所在目录打开 PowerShell。使用 Python 3.13、本机 SQL Server 默认实例、ODBC Driver 18 和具有建库、创建库内用户及模拟身份权限的 Windows 账号。仅在独立实验实例上运行。数据库原始脚本 00–05 采用 GB18030，06 起使用 UTF-8。原始 01 会重建表，请通过下列入口建库。
+
+## 查询、预测与补货
+
+以下命令使用两个新库。后缀为 8 位英文字母或数字，如有重名请换新后缀。不要在已有业务库中重放。核对 READY 及实际目标库全名后再打开写入。重放无需外部模型账号。两个原始查询得分为 13/15、14/15，另存修正后为 15/15。
+
+```powershell
+py -3.13 -m venv .venv-stage4
+$py = '.\.venv-stage4\Scripts\python.exe'
+$env:PYTHONUTF8 = '1'
+function Invoke-SamplePython {
+    & $py -B @args
+    if ($LASTEXITCODE) { throw "运行失败，停止后续步骤 $args" }
+}
+Invoke-SamplePython -m pip install -r analytics/requirements.txt
+$env:STAGE4_BASE_ID = 'DEMOREF1'
+$env:STAGE4_ID = $env:STAGE4_BASE_ID
+$env:STAGE4_WRITE_DB = ''
+Invoke-SamplePython scripts/stage4/prepare.py
+Invoke-SamplePython scripts/stage4/verify.py
+$env:STAGE4_ID = 'DEMOWRK1'
+Invoke-SamplePython scripts/stage4/prepare.py
+Invoke-SamplePython scripts/stage4/verify.py
+```
+
+核对第二个库名。若调整过后缀，请同步修改下列全名。
+
+```powershell
+$env:STAGE4_WRITE_DB = 'AnimeGoodsStoreDB_Week6_Stage4_DEMOWRK1'
+Invoke-SamplePython scripts/stage4/dev_db.py install 16
+Invoke-SamplePython analytics/prediction/train_predict.py
+Invoke-SamplePython analytics/prediction/train_predict.py
+Invoke-SamplePython scripts/stage4/dev_db.py install 17
+Invoke-SamplePython scripts/stage4/dev_db.py demo
+```
+
+[销量视图和数据导出](analytics/dataset/)覆盖 6 款商品的 90 天现货成交。按日前后切分，最后 18 天产生 108 行回测。两次[训练](analytics/prediction/train_predict.py)均保留运行记录。最新成功批次经申请、审批、结束采购和[整单收货](database/restock/prediction_restock.sql)完成补货。P004 少送时拒收，补齐后实存从 4 到 8。输出在 `output/第四阶段/`。请勿对预测单直接调用原门店下单或收货过程。
+
+## Web 工作台
+
+Web 使用另一个数据库。先装依赖。自动复验使用本机集成身份，需要能查看锁等待。端口改为本机实际值。每次复验创建并保留新库，没有服务器登录变更。
+
+```powershell
+py -3.13 -m venv .venv
+$web = '.\.venv\Scripts\python.exe'
+& $web -m pip install -r web/requirements.txt -r web/requirements-windows.txt
+$env:DB_SERVER = '127.0.0.1'
+$env:DB_PORT = '1433'
+& $web -X utf8 tests/stage3/replay.py
+```
+
+可选的浏览器展示使用 [A 样例库安装程序](scripts/stage3/prepare_stage3.py)，需启用 SQL Server 身份验证并具备创建服务器登录的权限。仅首次建库执行下列步骤。输入至少 12 位的演示密码，配置仅保存在本机。
+
+```powershell
+$env:DB_ADMIN_TRUSTED = '1'
+$pw = Read-Host '本机演示密码' -AsSecureString
+try {
+    $env:COURSE_DEMO_PASSWORD = [System.Net.NetworkCredential]::new('', $pw).Password
+    & $web -X utf8 scripts/stage3/prepare_stage3.py --acceptance
+    if ($LASTEXITCODE) { throw '初始化失败' }
+} finally { Remove-Item Env:COURSE_DEMO_PASSWORD -ErrorAction SilentlyContinue }
+```
+
+已有 A 样例库与本机配置时运行 `& $web scripts/stage3/run_store_demo.py`。登录名有 `manager`、`inventory`、`clerk`、`customer1`、`customer2`。打开业务页可触发预购到期处理，严格只读核对应在数据库中单独查询。工作台的经营日报包含预购提货，普通补货训练数据只用现货成交。不要转发运行后生成的配置、日志或环境目录。
