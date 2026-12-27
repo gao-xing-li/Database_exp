@@ -100,7 +100,11 @@ def prepare(source, full, commit):
         check_path(name)
         if name.endswith(".md"):
             files[name] = markdown(name, data.decode("utf-8"), files).encode()
-    for name in (REPORT, "analytics/prediction/train_predict.py", "scripts/stage4/prepare.py",
+    for name in (REPORT, "reports/第四阶段/main.tex", "reports/第四阶段/SYSUReport.cls",
+                 "reports/第四阶段/figures/sysu.jpg", "reports/第四阶段/LICENSE",
+                 "experiments/第四阶段/实机复现/截图/01-refund.png",
+                 "experiments/第四阶段/实机复现/截图/06-restock.png",
+                 "analytics/prediction/train_predict.py", "scripts/stage4/prepare.py",
                  "scripts/stage4/verify.py", "scripts/stage4/demo.sql", "experiments/第四阶段/ai_log.md",
                  "database/restock/prediction_restock.sql", "tests/restock/integration.py"):
         if not files.get(name):

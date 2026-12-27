@@ -11,7 +11,7 @@
 | 1–4 周 | [业务场景、表设计、约束和角色](experiments/第一阶段/README.md) · [建库原稿](database/base/) | [第一阶段](reports/第一阶段/main.pdf) |
 | 5–9 周 | [ER 模型、规范化及迁移](experiments/第二阶段/README.md) · [Web 操作手册](web/02_操作手册.md) | [第二阶段](reports/第二阶段/第5-9周_阶段报告.pdf) |
 | 10–13 周 | [存储过程、触发器、事务和双会话实验](experiments/第三阶段/README.md) · [预购验收](experiments/第三阶段/结果/预购演示与验收.md) | [第三阶段修订版](reports/第三阶段/第三阶段实验报告-修订版.pdf) |
-| 14–17 周 | [建库、两轮 SQL、销量预测与补货](experiments/第四阶段/README.md) · [逐题核对](experiments/第四阶段/第14周/逐题核对.md) · [数据说明](experiments/第四阶段/第15周/数据说明.md) | [第四阶段](reports/第四阶段/第四阶段实验报告.pdf) · [可编辑稿](reports/第四阶段/第四阶段实验报告.md) |
+| 14–17 周 | [建库、两轮 SQL、销量预测与补货](experiments/第四阶段/README.md) · [逐题核对](experiments/第四阶段/第14周/逐题核对.md) · [数据说明](experiments/第四阶段/第15周/数据说明.md) | [第四阶段](reports/第四阶段/第四阶段实验报告.pdf) · [LaTeX 源码与编译说明](reports/第四阶段/README.md) |
 
 ## 运行与验证
 

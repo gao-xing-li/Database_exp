@@ -2,7 +2,7 @@
 
 **郑立峰、李维政**　单门店周边商品经营系统，第 14–17 周。请完整解压，在本文件所在目录打开 PowerShell。两条流程使用独立实验库，无需启动门店网站或访问原仓库。版本见 [VERSION.txt](VERSION.txt)。
 
-[阶段报告 PDF](reports/第四阶段/第四阶段实验报告.pdf) · [组内分工](docs/小组分工.md) · [课堂展示和原图](experiments/第四阶段/实机复现/README.md) · [AI 辅助记录](experiments/第四阶段/ai_log.md) · [任务书](docs/课程要求/第14-17周/)
+[阶段报告 PDF](reports/第四阶段/第四阶段实验报告.pdf) · [LaTeX 源码与编译说明](reports/第四阶段/README.md) · [组内分工](docs/小组分工.md) · [课堂展示和原图](experiments/第四阶段/实机复现/README.md) · [AI 辅助记录](experiments/第四阶段/ai_log.md) · [任务书](docs/课程要求/第14-17周/)
 
 | 评分内容 | 对应文件和复验方法 |
 | --- | --- |

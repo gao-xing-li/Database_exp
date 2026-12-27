@@ -1,0 +1,619 @@
+%!TeX program = xelatex
+% 中山大学课程报告模板，NorthSecond，CC BY 4.0。类文件与校徽沿用原件。
+\documentclass{SYSUReport}
+\usepackage{array,tabularx,caption,float,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{figures/}{../../experiments/第四阶段/实机复现/截图/}}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{}
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}}{}
+\IfFontExistsTF{SimSun}{\setCJKmainfont[AutoFakeBold=2,AutoFakeSlant=0.15]{SimSun}\setCJKmonofont{SimSun}}{}
+\IfFontExistsTF{SimHei}{\setCJKsansfont[AutoFakeBold=2]{SimHei}}{}
+\setlength{\headheight}{16pt}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.24}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\expandafter\nolinkurl\expandafter{\detokenize{#1}}}
+\newcommand{\lead}[1]{\par\noindent\textbf{#1}\quad}
+\captionsetup{font=small,labelfont=bf,skip=5pt}
+\definecolor{pine}{HTML}{006751}
+\definecolor{slate}{HTML}{365372}
+\definecolor{ochre}{HTML}{A64D15}
+\renewcommand{\lstlistingname}{代码}
+\lstset{language=SQL,basicstyle=\ttfamily\footnotesize,keywordstyle=\bfseries\color{slate},
+commentstyle=\color{pine},backgroundcolor=\color{slate!4},frame=single,rulecolor=\color{slate!23},
+framesep=5pt,xleftmargin=6pt,xrightmargin=6pt,aboveskip=9pt,belowskip=9pt,
+breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,
+morekeywords={THROW,TRY,CATCH,ROWLOCK,UPDLOCK,HOLDLOCK,COALESCE,DATEADD,CONVERT,IIF}}
+\tikzset{block/.style={align=center,rounded corners=2pt,draw=pine!75,fill=pine!4,
+inner sep=4pt,font=\small,minimum height=10mm},flow/.style={-Latex,semithick,slate},
+alt/.style={draw=slate!65,fill=slate!4}}
+\headl{中山大学数据库原理实验}
+\headc{}
+\headr{第14--17周阶段实验报告}
+\lessonTitle{数据库原理实验报告}
+\reportTitle{单门店周边商品经营系统的自然语言查询与预测驱动补货}
+\stuname{郑立峰\quad 李维政}
+\stuid{24325341\quad 24325143}
+\inst{计算机学院}
+\major{计算机科学与技术}
+\date{2026年12月27日}
+\hypersetup{bookmarksnumbered=true,pdftitle={单门店周边商品经营系统的自然语言查询与预测驱动补货},
+pdfauthor={郑立峰 李维政},hypertexnames=false,linkcolor=black}
+\begin{document}
+\hypersetup{pageanchor=false}
+\cover
+\thispagestyle{empty}
+\clearpage
+\pagenumbering{Roman}
+\setcounter{tocdepth}{2}
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+\clearpage
+\pagenumbering{arabic}
+\hypersetup{pageanchor=true}
+\raggedbottom
+
+\section{实验目标与总体设计}
+\subsection{项目背景与阶段目标}
+
+在第三阶段的实验中，我们已经能够通过门店工作台完成收银、预购和补货入库。以派蒙徽章为例，仓管员收到一张采购单后，系统可以检查单据状态、更新实存并记录库存流水。继续往前追问一步，这张单上的数量究竟应该填多少？此前的实验给定了采购数量，虽然能验证入库事务，却没有用到几个月来逐笔积累的销售记录。
+
+本阶段围绕门店数据的两种用途展开。第 14 周，店长用自然语言提出经营问题，我们检查模型能否把问题准确地表达成 SQL。第 15--17 周，我们从同一套业务表中整理现货销量，按商品预测次日需求，再观察从形成建议到实际入库的过程中，哪些量会发生变化、哪些依据必须保留。
+
+\subsection{小组成员与实验分工}
+
+\begin{table}[H]\centering\small
+\caption{小组分工与主要验证工作}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+成员 & 负责内容 & 验证工作 \\
+\midrule
+李维政 & 查询模式与只读角色、两轮提示模板、商品日历、销量表与库存视图 & 逐题判断查询结果，核对预购时点、订单明细、零销量日与日期切分。\\
+郑立峰 & 按商品回归、预测结果发布、补货申请、审批、入库及反馈过程 & 核对训练与回测范围、预测写回和库存变化，验证异常回滚与并发验收。\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{实验环境与总体流程}
+
+实验在 Windows 本机的 SQL Server 2025 Express 独立副本上完成。Python 通过 ODBC Driver 18 访问数据库，前两周使用 Python 3.12.15，后两周使用 Python 3.13.7 及 scikit-learn 1.8.0。查询复验保留原始数据，预测写回和异常测试分别另建副本。本阶段未将预测流程接入 Web 工作台。文中结果截图取自通过 ODBC 查询本机数据库生成的结果页，原始脚本与截图随实验记录保存。
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,every node/.style={align=center}]
+\node[block,text width=2.55cm,minimum height=1.45cm] (db) at (0,0) {SQL Server\\门店业务表};
+\foreach \i/\a/\b in {1/模式与问题/每日销量,2/生成查询/回测与预测,3/执行并核对/批次写回,4/调整再测/审批与入库}{
+\node[block,alt,minimum width=2.56cm] (a\i) at (3.04*\i,.65) {\a};
+\node[block,minimum width=2.56cm] (b\i) at (3.04*\i,-.65) {\b};}
+\foreach \r in {a,b}{
+\draw[flow] (db.east) -- (\r1.west);
+\foreach \i/\j in {1/2,2/3,3/4}{\draw[flow] (\r\i) -- (\r\j);}}
+\end{tikzpicture}
+\caption{第四阶段两条实验流程。预测使用经过核对的固定查询，两轮生成的 SQL 单独评价。}
+\end{figure}
+
+
+\clearpage
+\section{自然语言转换为 SQL 的设计与改进}
+\subsection{数据库上下文与业务问题设计}
+
+第三阶段的经营日报已经能按时间统计销售额，但店长临时提出的问题不一定恰好落在已有报表中。例如，“最近七天一件也没有卖出的在售商品有哪些？”和“这些商品最近七天平均每天卖出多少件？”都要用到订单明细。若查询只从明细表出发，第一问所关心的商品很可能在分组之前就已经消失了。
+
+我们从商品、库存、会员、销售、采购及预购业务中选取 11 张表的相关字段，整理出一份独立的模式说明。除了主外键和 SQL Server 数据类型，还给出状态取值、单位和字段样例。以商品为例，货号 P001 用于业务展示，连接订单明细使用的却是整数主键 \code{product_id}。模型只接收查询所需要的字段和说明，不接收连接配置与会员个人资料。
+
+\begin{table}[H]\centering\small
+\caption{15 道查询题的业务范围及主要核对依据}
+\begin{tabularx}{\linewidth}{@{}llY@{}}
+\toprule
+题号 & 经营问题 & 核对时容易忽略的条件\\
+\midrule
+Q01、Q02 & 商品筛选与库存预警 & 标价上限含等号。库存预警要先扣除已预留件数。\\
+Q03--Q06 & 销售统计与会员消费 & 区分小票数与明细行数，保留未消费的会员，按成交价计算实收。\\
+Q07、Q08 & 预购需求与在途采购 & 历史采购决策、当前有效预订以及普通采购待收量各有自己的统计时点。\\
+Q09--Q11 & 滞销、日均销量与排名 & 七个自然日均应计入分母，分组排名保留并列第一。\\
+Q12、Q13 & 进销存与平均客单价 & 分别汇总进货和销售，避免两组明细相连后成倍计数。客单价按订单数平均。\\
+Q14、Q15 & 取消退款与到货分配 & 独立推算应退金额，并还原到货时仍须为预购顾客保留的件数。\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{初版提示模板与首轮实验}
+
+我们为每道题分别保存题干和核对方法，调用时只提交题干。初版提示指定 SQL Server 方言，限定使用模式中列出的表和字段，每题返回一条只读查询并说明关键条件。对输出列也作出约定，以便将结果交给程序继续处理。
+
+两轮都使用 Codex CLI 调用 \code{gpt-6.2-sol}，推理强度为 \code{low}。每轮先处理 Q01--Q13，再补充两道预购题。脚本保存原始回答、调用配置和拆分后的 SQL。复验时切换为库内只读用户 \code{Stage4Reader}，对照题目要求检查返回列、行序和数值。首轮 15 条都能执行，其中两条未能给出所求的业务量。
+
+\clearpage
+\subsection{首轮错误分析与提示模板改进}
+
+\lead{Q14\quad 取消预订时应退多少订金？}
+首轮 SQL 找到了四笔已取消的预订，也读出了实际退款金额，但应退一列统一写成了 \code{CAST(NULL AS decimal(10,2))}。重新检查初版输入可以发现，我们告诉了模型订金和退款分别存在哪里，却没有交代门店何时允许退款。仅凭字段名，无法判断顾客在截止之后取消是否仍有权拿回订金。
+
+我们将规则补入通用提示。取消时间严格早于活动截止时刻才全额退还订金，从截止时刻起不退。第二轮生成的查询通过活动编号取得截止时间，再将计算值与实退金额并列。
+
+\begin{lstlisting}[caption={Q14 第二轮生成的退款核对语句（节选）}]
+SELECT r.reservation_id,
+       CASE WHEN r.cancelled_at < a.end_time THEN r.deposit_paid
+            ELSE CAST(0 AS decimal(10,2)) END,
+       r.deposit_refunded
+FROM dbo.PresaleReservation AS r
+INNER JOIN dbo.PresaleActivity AS a ON a.presale_id = r.presale_id
+WHERE r.reservation_status = 'CANCELLED'
+ORDER BY r.reservation_id ASC
+\end{lstlisting}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.77\linewidth]{01-refund.png}
+\caption{Q14 在复验库的两轮查询结果。编号 5 提前一秒取消，编号 6 恰好在截止时取消。}
+\label{fig:refund}
+\end{figure}
+
+图~\ref{fig:refund} 中两笔预订只差一秒，判断符号若写成小于等于，编号 6 就会多算 20 元。另一个问题更隐蔽。四笔记录中应退恰好与实退相等，直接抄写实退也能通过这组数据。为此，复验时另构造两行只读样例，分别模拟提前 100 纳秒取消却漏退、恰好截止却多退。第二轮查询返回的两组金额为 $(20,0)$ 和 $(0,20)$ 元，能识别两种差错。补充样例不计入原始成绩。
+
+\clearpage
+\lead{Q15\quad 预购到货时有多少件可以转为现货？}
+这道题在首轮也只得到了部分答案。采购单记录了实收量，预订表记录了顾客现在的状态，但要推算当时的预留量，还必须知道各项业务发生的先后顺序。
+
+以 PS001 为例，有一件商品在到货后被顾客提走。按当前有效预订统计，已经看不到这件商品，回到收货当天却必须为它预留。PS002 则刚好相反，原采购决策中有 3 件预订需求，下单后有 1 件在到货前取消。沿用采购时的需求就会多留 1 件。第二版提示补充了预订、下单、收货和提货的先后关系，要求剔除收货时及此前已取消的预订。
+
+\begin{table}[H]\centering\small
+\caption{两批预购在不同时点的件数。首轮未给出后两列，表中为第二轮核对值}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+活动 & 决策需求 & 当前有效 & 实收 & 到货时应预留 & 转为现货\\
+\midrule
+PS001 & 2 & 0 & 3 & 1 & 2\\
+PS002 & 3 & 2 & 4 & 2 & 2\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{提示模板原句对照。第二版保留只读限制，另补充通用核算规则}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+初版要求 & “每题只给一条可独立执行的只读 SELECT（允许 CTE）。”“注意题目指定的列序、排序和单位。”\\
+\midrule
+第二版新增 & “先确认统计时点、主键粒度和门店规则，再写查询。”“可由下列规则推算的值要实际计算，不能用 NULL 占位，不能照抄实绩充当应有值。”\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{两轮查询结果对比与分析}
+
+\begin{table}[H]\centering\small
+\caption{同一组问题的原始结果。正确率以全部 15 题为分母}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrl@{}}
+\toprule
+提示版本 & 执行成功 & 结果正确 & 正确率 & 未通过的题目及原因\\
+\midrule
+第一轮 & 15 & 13 & 86.67\% & Q14、Q15 以空值代替应有结果\\
+第二轮 & 15 & 14 & 93.33\% & Q01 将商品名称和标价两列调换\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+逐题比较后，12 题保持正确，2 题改善，1 题退步。退步的是最简单的 Q01。题目要求列出标价不超过 45 元的在售商品，两轮都取到了含边界价格的 4 行。第二轮的列序却从“编号、名称、标价”变成了“编号、标价、名称”。若下游按位置读取，第 2 列的价格就会被当作商品名。
+
+第二版仍明确要求遵守列序，仅凭一次对照无法确定退步原因。另存列序修正版 \code{fix_Q01.sql} 后复验通过 15 题，第二轮原始成绩仍按 14 题计。
+
+
+\clearpage
+\section{商品每日销量数据集的构建}
+\subsection{预测目标与销量统计口径}
+
+第 14 周的 Q04 给出了一个很容易被忽略的差别。9 月 25 日至 27 日，门店共完成 26 单、售出 53 件商品，按现货明细重算却只有 52 件。对照订单类型后，差出的 1 件是顾客前来提取的预购商品。它在提货时确实构成了经营收入，货源却已由预购流程安排。如果在普通补货中再次计入，就会把一次预订履约当作新的现货需求。
+
+因此，我们把预测目标定为\textbf{每款商品下一个营业日的现货成交件数}。订单先按主键与明细关联，只保留类型为 \code{SPOT}、状态为 \code{COMPLETED} 的记录，再按商品和成交日期对 \code{quantity} 求和。一张小票购买同款三件，销量计 3，订单数仍计 1。该口径只能观察到实际成交，顾客因缺货而放弃的购买不会出现在标签中。
+
+\subsection{历史业务数据的构造}
+
+\lead{保留已有业务约束。}
+我们沿用前三阶段的六款在售周边，取 2026 年 9 月 25 日至 12 月 23 日共 90 天。原有样例只覆盖少数日期，直接填入一列随机销量又无法通过小票复核。为此，脚本保留窗口内原有的 2 笔现货成交，用固定种子 12 新增 357 笔，先写草稿和明细，再由原有计价函数与订单触发器校验价格、状态及可售数量。旧单对库存的影响已包含在期初快照中，不再重复扣减。
+
+\begin{table}[H]\centering\small
+\caption{不同日期类型下的合成客流与实际生成的全店现货成交量}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+日期类型 & 每日基础单数 & 天数 & 成交总件数 & 日均件数\\
+\midrule
+工作日（含调休上班） & 2 & 59 & 426 & 7.22\\
+休息周末 & 4 & 21 & 252 & 12.00\\
+中秋、国庆假期 & 7 & 10 & 184 & 18.40\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+脚本在基础单数上每天增加 0 至 2 单，按确定的规则分配商品和件数。日历优先判断假期，再判断工作日，因而 10 月 10 日虽然是周六，仍按调休上班处理。三类日期的销量差距来自上述构造条件，不能用来推断真实顾客偏好。
+
+\lead{为后续核对保留反例。}
+我们特意让 P006 在最后七天保持在售但没有成交，又保留了有明细的草稿和取消单。回放中，若昨日结余达到或低于警戒线，便模拟按箱补进 25 件，累计生成 29 张普通入库单。这条规则只负责维持历史样例的库存，后续预测实验将另行计算采购建议。
+
+\clearpage
+\subsection{商品日销量计算与缺失日期处理}
+
+以 P001 为例，12 月 17 日至 23 日每天分别卖出 1、2、0、3、1、8、4 件。直接对有成交的日期取平均，结果为 $19/6\approx3.17$ 件。若要回答 Q10 中“过去七天平均每天卖出多少件”，分母应为 7，结果为 2.71 件。对于同一周完全没有成交的 P006，直接分组甚至得不到一行记录。
+
+我们在 \code{feature_dataset.sql} 中先把现货成交汇总为临时结果 \code{spot}，再建立商品与日期的全部组合，以两个字段共同连接。这样处理后，对日历上的每一天都能区分“当天没有销售”和“数据集缺失这一天”。
+
+\begin{lstlisting}[caption={从完整日历生成商品日销量（保留核心投影和连接条件）}]
+SELECT p.product_id, c.sale_date, COALESCE(s.qty,0) AS sales_qty,
+       IIF(c.sale_date<=DATEADD(day,-18,@asof),'train','test') AS split
+FROM dbo.Product p JOIN dbo.Inventory i ON i.product_id=p.product_id
+CROSS JOIN dbo.Stage4Calendar c
+LEFT JOIN spot s ON s.sale_date=c.sale_date AND s.product_id=p.product_id
+WHERE p.product_status='ON_SALE'
+  AND c.sale_date BETWEEN DATEADD(day,-89,@asof) AND @asof;
+\end{lstlisting}
+
+六款商品全期在售且库存档案齐全。若某商品中途才上架，还要按在售区间生成日历，否则补入上架前的零值会压低均值。
+
+\subsection{数据质量检查与训练集划分}
+
+\begin{table}[H]\centering\small
+\caption{数据版本 \code{spot-20261223-v1} 的顺序切分与标签检查}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+用途 & 统计区间 & 天数 & 商品日数 & 零销量行数 & 销量（件）\\
+\midrule
+训练 & 09-25 至 12-05 & 72 & 432 & 157 & 728\\
+测试 & 12-06 至 12-23 & 18 & 108 & 50 & 134\\
+\midrule
+全部 & 09-25 至 12-23 & 90 & 540 & 207 & 862\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+从 359 张成交单的 500 行明细独立汇总得到 862 件，与日销量表逐键核对，缺日、重复、空标签和数量不符均为 0。另从库存侧检查了 533 条流水，其中现货销售 497 条、普通入库 35 条、预购入库 1 条。两笔原有成交涉及的 3 行明细已计入历史销量，故本次回放新增的销售流水少于成交明细行数。
+
+为避免较晚的记录进入训练集，六款商品统一留出最后 18 天测试。日历另含 12 月 24 日的星期与假期信息，当天无销量标签。
+
+
+\clearpage
+\section{基于线性回归的次日销量预测}
+\subsection{特征选择与模型设计}
+
+预测时，程序通过 \code{Stage4DailySales} 和 \code{Stage4Calendar} 从数据库读取销量与日历。训练使用库内数据，留存的 CSV 用于逐项核对。库存快照只在写回预测时读取，避免把期末库存当成过去每天的已知信息。
+
+我们对六款商品分别调用 \code{LinearRegression} 拟合，让不同商品的周末效应和近期销量系数可以不同。记商品 $i$ 在第 $t$ 天的实际成交件数为 $y_{i,t}$，将该日可提前取得的 10 个特征记为 $x_{i,t,k}$，模型为
+\[
+ \widehat y_{i,t}=\beta_{i,0}+\sum_{k=1}^{10}\beta_{i,k}x_{i,t,k}.
+\]
+其中六列是以星期一为参照的星期指示变量，另有假期、调休上班两个标记。最后两列分别是昨日销量和前七日均值。前者反映最近一天的变化，后者保留一周的平均水平。周六、周日已经有各自的指示列，故没有再加入重复的周末列。
+
+\subsection{模型训练与时间顺序回测}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small]
+\foreach \s/\e/\c/\a/\b in {0/2.55/slate/前 7 天/构造历史,2.55/8.25/pine/65 天/拟合回归系数,8.25/12.4/ochre/18 天/逐日回测,12.4/15.15/slate/次日/正式预测}{
+\fill[\c!8] (\s,0) rectangle (\e,1.16);
+\draw[\c,thick] (\s,.02)--(\e,.02);
+\node[text=\c] at ({(\s+\e)/2},.81) {\bfseries\a};
+\node at ({(\s+\e)/2},.35) {\b};}
+\foreach \x/\labeltext in {0/09-25,2.55/10-02,8.25/12-06,12.4/12-24}{
+\draw[slate] (\x,1.16)--(\x,1.32) node[above right=-1pt,font=\footnotesize]{\labeltext};}
+\draw[pine,semithick] (2.55,-.15)--(2.55,-.34)--(12.4,-.34)--(12.4,-.15);
+\node[below,font=\footnotesize] at (7.475,-.35) {完成评估后，合并这 83 天重新拟合，用于 12 月 24 日};
+\end{tikzpicture}
+\caption{单款商品的样本使用顺序。图中各段按实验用途分隔，宽度不代表天数。}
+\end{figure}
+
+前七天缺少完整历史窗口，训练段实际参与拟合的有 $6\times(72-7)=390$ 条。切片右端点 \code{i} 不包含在切片内，待预测日期的销量仅作为标签保存。
+
+\begin{lstlisting}[language=Python,caption={按时间顺序构造历史窗口及特征向量（features.py）}]
+history = [quantities[d] for d in DAYS[i - 7:i]]
+weekday = tuple(int(c["weekday_no"] == n) for n in range(2, 8))
+makeup = int(c["is_weekend"] and c["is_workday"])
+x = (*weekday, int(c["is_holiday"]), makeup, history[-1], sum(history) / 7)
+samples.append(Sample(day, x, quantities.get(day)))
+\end{lstlisting}
+
+回测时固定系数，每天闭店后更新历史窗口。18 个结果对应连续 18 次次日预测。
+
+\clearpage
+\subsection{预测结果与误差分析}
+
+\lead{线性回归能否超过近七日均值？}
+既然前七日均值本身就能给出一个预测，我们把它单独作为对照。两种方法使用相同的 108 个商品日，均按当天以前的数据计算。回归原值保留八位小数，评分时负值按 0 处理，不提前取整。例如，P006 在 12 月 21 日的原值为 $-0.23817395$ 件，按 0 件计，恰与当天实际成交相同。
+
+令 $e_j$ 为第 $j$ 条非负预测值减去实际件数。平均绝对误差（MAE）直观表示每次相差多少件，均方根误差（RMSE）对少数大偏差更敏感。计算时先合并对应范围内的逐日误差，再取均值或平方均值的平方根。
+\[
+ \mathrm{MAE}=\frac{1}{n}\sum_{j=1}^{n}|e_j|,\qquad
+ \mathrm{RMSE}=\sqrt{\frac{1}{n}\sum_{j=1}^{n}e_j^2}.
+\]
+\begin{table}[H]\centering\small
+\caption{12 月 6--23 日逐商品回测。误差单位为件，同一指标下较小值加粗}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{MAE} & \multicolumn{2}{c}{RMSE}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+商品 & 样本数 & 线性回归 & 七日均值 & 线性回归 & 七日均值\\
+\midrule
+P001 & 18 & 1.46160 & \textbf{1.15873} & 2.23517 & \textbf{1.93839}\\
+P002 & 18 & 1.25060 & \textbf{1.21429} & \textbf{1.35721} & 1.36485\\
+P003 & 18 & 0.83725 & \textbf{0.76984} & \textbf{1.00496} & 1.09265\\
+P004 & 18 & 1.54475 & \textbf{1.47619} & \textbf{1.70150} & 1.90476\\
+P005 & 18 & 1.26938 & \textbf{1.03175} & 1.47647 & \textbf{1.43016}\\
+P006 & 18 & \textbf{1.55511} & 1.57937 & 2.14466 & \textbf{2.09388}\\
+\midrule
+全部 & 108 & 1.31978 & \textbf{1.20503} & 1.70893 & \textbf{1.67690}\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+按 MAE 比较，线性回归仅在 P006 上略好，整体每个商品日反而多偏离约 0.115 件。换用 RMSE，P002、P003 和 P004 的排序发生变化。以 P004 为例，虽然回归的平均绝对偏差较大，对偏差平方以后，它的误差却更小。只看其中一列，容易忽略两种方法在较大偏差上的区别。
+
+\lead{差距主要来自哪些记录？}
+我们回到逐日结果，按当天是否有成交分别计算 MAE。在 58 条有成交的记录中，回归与七日均值分别为 1.38507、1.44581 件。另 50 条零销量记录对应的误差为 1.24404、0.92571 件。后一组的差距足以抵消前一组的优势。这个分组用到了事后才知道的实际销量，适合解释误差来源，不能据此在预测前为两组挑选模型。
+
+
+\clearpage
+\lead{单款商品的逐日误差。}
+P006 的两项指标给出了相反的排序。为弄清这种差别，我们把 18 天的实际成交与两个预测画在同一张图上。测试首日出现了全段最高的 8 件，末七天则是数据构造时保留的连续无成交样例。
+
+\begin{figure}[H]\centering
+% 第 3 批 prediction_evaluation.csv，product_id=6，曲线按五位小数绘制。
+\begin{tikzpicture}[x=.78cm,y=.65cm,font=\footnotesize]
+\fill[slate!5] (16.5,0) rectangle (23.5,8.5);
+\foreach \yy in {0,2,4,6,8}{
+ \draw[slate!25] (5.5,\yy)--(23.5,\yy);
+ \node[left] at (5.5,\yy) {\yy};}
+\node[above] at (5.35,8.4) {件};
+\foreach \x/\h in {6/8,7/1,8/1,9/4,10/2,11/2,12/1,13/2,14/4,15/3,16/2,17/0,18/0,19/0,20/0,21/0,22/0,23/0}{
+ \fill[slate!36] (\x-.28,0) rectangle (\x+.28,\h);
+ \node[below] at (\x,-.05) {\x};}
+\draw[slate] (5.5,0)--(23.5,0);
+\draw[pine,line width=1.05pt] plot[mark=*,mark size=1.6pt] coordinates
+{(6,1.88492)(7,.70590)(8,.25090)(9,1.15914)(10,.48084)(11,.34020)(12,.57840)(13,.84496)(14,0)(15,.71213)(16,1.26651)(17,.37347)(18,.57588)(19,.89985)(20,1.34873)(21,0)(22,.92620)(23,2.09173)};
+\draw[ochre,dashed,line width=.9pt] plot[mark=square*,mark size=1.3pt] coordinates
+{(6,1.28571)(7,2.14286)(8,2.14286)(9,2.14286)(10,2.71429)(11,3)(12,2.85714)(13,2.71429)(14,1.85714)(15,2.28571)(16,2.57143)(17,2.28571)(18,2)(19,1.71429)(20,1.57143)(21,1.28571)(22,.71429)(23,.28571)};
+\fill[slate!36] (8.1,7.06) rectangle (8.8,7.58);
+\node[right] at (8.95,7.32) {实际销量};
+\draw[pine,thick] (11.7,7.32)--(12.8,7.32);
+\fill[pine] (12.25,7.32) circle[radius=1.6pt];
+\node[right] at (12.85,7.32) {线性回归};
+\draw[ochre,dashed,thick] (15.75,7.32)--(16.85,7.32);
+\fill[ochre] (16.23,7.22) rectangle (16.37,7.42);
+\node[right] at (16.95,7.32) {近七日均值};
+\node[slate] at (20,5.2) {最后七天均无成交};
+\node[below] at (14.5,-.86) {2026 年 12 月（日）};
+\end{tikzpicture}
+\caption{P006 在测试期内的逐日销量与预测。两条曲线采用评分前的非负值，未向上取整。}
+\label{fig:p006}
+\end{figure}
+
+12 月 6 日，P006 前一天售出 2 件，前七日均值为 1.286 件，回归给出 1.885 件。两种方法都没有预测到当天的高峰。到 12 月 7 日，6 日的 8 件已经进入历史，七日均值随之上升至 2.143 件，此时实际销量却回落到 1 件。有了这段数据，可以直观看到用近期均值预测时，某一天的突增还会继续影响随后几天。
+
+12 月 17 日起实际销量一直为零。到 23 日，七日均值已降到 0.286 件，回归却仍给出 2.092 件。反过来看 14 日，实际卖出 4 件，回归原值为负，截零后偏差达 4 件。单看 14 日，回归的平方误差为 16，七日均值约为 4.59。
+
+把这 18 天逐日相加，回归的绝对误差总和为 27.99 件，略低于对照的 28.43 件。改为对每一天的偏差先平方再相加，两者分别为 82.79 和 78.92 件$^2$，大小关系随之反转。这解释了表中 P006 的 MAE 与 RMSE 为什么给出不同的排序。
+
+\lead{检查特征是否包含当天销量。}
+在离线测试中，我们只将 12 月 6 日的实际销量由 8 改成 15，重新构造特征。当天的预测保持不变，12 月 7 日的昨日销量才变为 15。这个检查比单看训练和测试的行数更直接，能够发现历史窗口误含目标日的问题。
+
+\lead{结果的适用范围。}
+每款仅有 65 条可用于训练的样本。中秋、国庆均在训练期，调休上班日仅有一天，测试期没有假期。当前回测无法判断节假日特征在下一次长假是否有效，也没有单独改变样本量或某一列特征来检验其影响。依据课程实验目标，下一步仍将线性回归的输出写回数据库，七日均值保留为对照。
+
+\clearpage
+\subsection{次日预测、补货建议与数据库写回}
+
+\lead{从回测转入正式预测。}
+回测完成后，12 月 23 日及以前的销量对次日预测均已知。我们为每款商品合并 65 个训练样本与 18 个测试样本，重新拟合一次，合计使用 $6\times83=498$ 个样本。重拟合的模型只负责预测 12 月 24 日，不用它重新给先前 18 天评分。目标日没有实际销量，下表只能说明备货建议如何得到。
+
+设 $H$ 为实存、$R$ 为已预留件数、$S$ 为安全库存。本次直接采用商品已有的库存警戒线作为 $S$，便于与第三阶段对照。预测原值先截零，再向上取整为需要准备的件数 $D$。安全库存和已向顾客承诺的预留都要保住，因此
+\[
+ D=\left\lceil\max(0,\widehat y)\right\rceil,\qquad
+ Q_{\text{建议}}=\max(0,D+S+R-H).
+\]
+\begin{table}[H]\centering\small
+\caption{演示库 D25DEV01 第 3 批次日预测与写回快照（单位为件）}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+商品 & 回归原值 & 预计 $D$ & 实存 $H$ & 预留 $R$ & 警戒线 $S$ & 建议补货\\
+\midrule
+P001 & 1.78593836 & 2 & 7 & 2 & 5 & 2\\
+P002 & 0.76113723 & 1 & 28 & 0 & 4 & 0\\
+P003 & 1.18251038 & 2 & 3 & 0 & 3 & 2\\
+P004 & 1.73157522 & 2 & 4 & 0 & 5 & 3\\
+P005 & 0.76732914 & 1 & 8 & 0 & 3 & 0\\
+P006 & 0.73100482 & 1 & 12 & 0 & 4 & 0\\
+\bottomrule
+\end{tabular*}
+\label{tab:forecast}
+\end{table}
+
+P001 是最容易误判的一款。若直接看实存，7 件恰好可以覆盖预计销售的 2 件和警戒线的 5 件。但其中 2 件已为预购顾客保留，实际还应补 2 件。把 $R$ 单独列入公式还有一个好处，若实存已经低于预留，计算仍能反映欠缺的预留量。
+
+\lead{如何避免一次失败的写回被后续采购采用？}
+每次启动都在 \code{prediction_run} 登记运行号、目标日、数据版本、模型和状态。写回时在同一事务内保存 \code{prediction_evaluation} 的 108 行回测与 \code{prediction_result} 的 6 行预测及库存快照，核对完整后才发布为成功。重跑追加批次，原批次的库存快照不随实存改变。
+
+实际调试时，演示库第 1 批因事务处理异常失败，保留了 SQLSTATE 25000。将开启事务的语句改为独立无参批次后，第 2、3 批成功且结果一致。另在测试库 D25TST01 分别模拟缺少一款结果和商品下架，两次都保留了失败原因，回测表与预测表中该批次均为零行。由此，查看历史记录时可以分清“预测成功但没有采购需求”和“这一批根本没有成功发布”。
+
+
+\clearpage
+\section{预测驱动的补货事务设计与验证}
+\subsection{第三阶段补货业务的改造}
+
+第三阶段的 \code{ReceiveRestock} 接收采购编号和验收员工编号，锁定单头、检查明细，再按订购量更新实存与入库流水。这里已经有一个很有用的约束，即仓库收到多少件，必须能在采购明细上找到依据。若直接把预测结果加到库存里，供应商尚未送货的商品就会出现在收银台的可售数量中。
+
+因此我们保留原入库过程，把预测接到采购申请之前，在验收的外层增加预测来源与实点数量校验。预测负责给出备货依据，店长决定订购多少，只有仓管确认到货才能改变库存。下表列出改造涉及的主要对象。
+
+\begin{table}[H]\centering\small
+\caption{由原补货事务扩展出的业务步骤}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+环节 & 沿用的对象或约束 & 第四阶段增加的处理\\
+\midrule
+申请 & 原补货申请表记录商品、申请人和数量 & \code{Stage4Propose} 从有效预测整批读取，按最新现场数据复算。\\
+审批 & 原下单过程建立采购单头及明细 & \code{Stage4Approve} 核对批次，保存调量理由和异常在途单的核实依据。\\
+结束采购 & 仓管与店长职责分开 & \code{Stage4ClosePurchasing} 检查有无待审申请，固定本次采购范围。\\
+验收 & 原入库事务与库存审计触发器 & \code{Stage4Receive} 核对实点并调用原过程，对账后再登记反馈。\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{有效预测选择与补货量计算}
+
+\lead{为什么要整批选取预测？}
+假设新一次运行只写入了五款商品。若分别按商品取最新记录，查询仍可能返回完整的六行，其中一行却来自旧批次。这样即使能生成采购单，也无法说明六款商品是否基于同一次库存检查。
+
+为此，视图 \code{Stage4LatestPrediction} 先按业务日和数据版本筛选运行记录，要求状态为 \code{SUCCESS}，完成时间非空，历史窗口、训练截止日和样本数均与本次任务相符。再核对 6 个预测键与 108 个回测键的数量和取值范围，结合主键唯一性排除缺项。最后在合格批次中按完成时间倒序排列，同一时刻取运行号较大者。演示库中第 2、3 批都成功，本次选中第 3 批。
+
+\clearpage
+\lead{从闭店快照到开店前的实际需要。}
+本次模拟 12 月 23 日闭店后完成预测，24 日早上采购，由本地供应商在开店前送达。两次检查之间可能发生盘亏或旧单到货。设 $T$ 为预计在当天 07:00 至 09:00 到货的普通在途量，申请和审批时分别读取最新的实存、预留及警戒线，记为 $H',R',S'$，重新计算
+\[
+ Q_{\text{现场}}=\max(0,D+S'+R'-H'-T).
+\]
+
+以 P001 为例，原建议补 2 件，旧单 PO002 尚有 10 件待收。若不问送达时间就全数扣除，现场缺口立即变为 0。该单已经逾期，开店前能否到货尚不确定，程序仍保留 2 件缺口。店长选择先核实旧单，本次批准 0 件。若要另行采购，则须逐单记录逾期或到货时间不明的订单为何赶不上开店，以减少重复订购。
+
+申请后若发布了新的有效批次，旧申请不能再按原建议下单，须以批准量 0 结案，再按新批次申请。已经下单的采购则保留原预测依据。同一款商品当天至多生成一张预测采购单，避免重跑预测导致重复购买。
+
+\subsection{补货申请、审批与整单入库}
+
+\lead{一张采购单上的三个数量。}
+表~\ref{tab:forecast} 给出的 P004 原始预测为 1.73157522 件，向上取整为 2 件。派蒙徽章的安全库存为 5 件，实存 4 件，预留与有效在途均为 0。于是闭店建议和开店前复算结果都是 $2+5-4=3$ 件。以下记录来自演示库 D25DEV01，实机在 12 月 25 日回放了 24 日的业务。
+
+\begin{table}[H]\centering\small
+\caption{第 3 批预测中 P004 从申请到验收的数量变化}
+\begin{tabularx}{\linewidth}{@{}lYrr@{}}
+\toprule
+操作 & 单据及检查结果 & 本次入库 & 操作后实存\\
+\midrule
+仓管申请 & 申请号 5，按现场缺口申请 3 件。 & 0 & 4\\
+店长审批 & 模拟因近期动销多备 1 件，批准 4 件，单价 15 元，生成采购单 WSPO150088。 & 0 & 4\\
+结束采购 & 其余申请处理完毕，固定采购范围。 & 0 & 4\\
+首次验收 & 实点 3 件，报错 54720。采购单仍待收，未生成入库流水。 & 0 & 4\\
+补齐重试 & 同单实点 4 件，整单入库，库存流水号 534。 & 4 & 8\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+第一次送来的 3 件恰好等于模型建议量，为什么还要拒收？因为采购时双方已经确认的是 4 件。若按原建议收货，库存虽能覆盖预测，采购单却会留下 1 件未说明的差额。本次预测采购按单品整单验收，因此实点、批准和订购三者必须一致。店长调量是预设的业务情景，最终收货 4 件也不能用来评价销量预测的准确性。
+
+
+\clearpage
+\subsection{补货反馈与数据追溯}
+
+对于仓管而言，订单完成意味着库存增加。对于预测结果的使用者，还需要回答这次进货采用了哪一次预测，建议量和实收量相差多少，差异出现在哪个环节。我们在预测结果与原采购单之间增加决策记录，用它保存申请、审批时看到的库存与在途情况，再将每次验收作为独立反馈保存。
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1cm,y=1cm, every node/.style={font=\footnotesize}]
+\node[block,alt,text width=3.95cm] (r) at (0,0) {预测运行\\\code{prediction_run}};
+\node[block,alt,text width=4.05cm] (p) at (5.18,0) {逐款结果\\\code{prediction_result}};
+\node[block,text width=4.2cm] (d) at (10.55,0) {申请与审批决定\\\code{restock_decision}};
+\node[block,text width=4.2cm] (o) at (10.55,-2.08) {采购单与明细\\\code{PurchaseOrder} 等};
+\node[block,text width=4.05cm] (f) at (5.18,-2.08) {验收尝试\\\code{restock_feedback}};
+\node[block,alt,text width=3.95cm] (a) at (0,-2.08) {库存流水\\\code{InventoryAudit}};
+\draw[flow] (r)--(p);
+\draw[flow] (p)--(d);
+\draw[flow] (d)-- node[left] {采购编号} (o);
+\draw[flow] (o)--(f);
+\draw[flow] (f)--(a);
+\node[slate] at (4.55,-1.04) {按运行号和商品编号查决策};
+\end{tikzpicture}
+\caption{从预测到入库的查询路径。仅成功反馈关联库存流水。}
+\label{fig:trace}
+\end{figure}
+
+图~\ref{fig:trace} 中，一次预测可以产生六条逐款结果。决策通过运行号和商品编号找到原建议，再按申请编号连接原申请表、按采购编号查单头与明细。以 P004 为例，查询两次验收尝试时能看到同一采购编号下的两条记录，但沿成功反馈中的流水号只能找到一次库存增加。
+
+\begin{figure}[H]\centering
+\newsavebox{\receiptshot}
+\sbox{\receiptshot}{\includegraphics{06-restock.png}}
+\includegraphics[width=.98\linewidth,clip,trim={0pt 0pt 0pt \the\dimexpr.55\ht\receiptshot\relax}]{06-restock.png}
+\caption{P004 验收结果与库存流水。首次拒收无流水，补齐后流水 534 记入 4 件。}
+\label{fig:receipt}
+\end{figure}
+
+在汇总视图 \code{Stage4RestockTrace} 中，我们只连接成功反馈。若直接把所有尝试与采购单相连再汇总，本例一张订购 4 件的单会出现两行，订购总量可能被误计为 8 件。排查拒收原因时再按采购编号查询全部反馈。这和 Q12 需要先分别汇总进货明细与销售明细再连接的原因相同。
+
+\clearpage
+\subsection{异常回滚与并发控制验证}
+
+\lead{已经写入库存，还能完整撤销吗？}
+P004 少送时，程序在修改库存之前就拒绝了验收，单凭这一次失败无法判断写入之后的回滚是否正确。我们另在 D25TST02 库对采购单 150089 做故障注入。临时触发器先确认采购单已收货、库存和流水已变化，再在写成功反馈时抛出错误 54811。下表对照同一单据在三个时刻的状态。
+
+\begin{table}[H]\centering\small
+\caption{测试库中写成功反馈失败后的回滚及重试}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+检查时刻 & 单头状态 & 实收（件） & 实存（件） & 入库流水数 & 成功反馈数\\
+\midrule
+调用前 & ORDERED & 0 & 4 & 0 & 0\\
+异常回滚后 & ORDERED & 0 & 4 & 0 & 0\\
+移除故障后重试 & RECEIVED & 4 & 8 & 1 & 1\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+失败本身仍应留下记录。若在回滚前插入失败反馈，这条记录也会被撤销。外层过程先保存错误号和消息，回滚后另行登记实点量与失败原因，最后将原异常返回给调用方。成功反馈则与原入库操作一同提交。
+
+\begin{lstlisting}[caption={Stage4Receive 的事务边界（省略中间校验和字段清单）}]
+    EXEC dbo.ReceiveRestock @purchase_id,@warehouse_actor;
+    -- 核对单据、库存与流水后写入成功反馈（略）
+    COMMIT;
+END TRY
+BEGIN CATCH
+    DECLARE @error int=ERROR_NUMBER(), @message nvarchar(4000)=ERROR_MESSAGE();
+    IF XACT_STATE()<>0 ROLLBACK;
+    -- 独立登记失败反馈，实收为 0（略）
+    THROW;
+END CATCH;
+\end{lstlisting}
+
+\lead{两个会话同时验收。}
+验收持有事务级应用锁，并锁定单头复查状态。两个连接同时处理测试库的 P003 采购单 150088，批准量为 9 件。一个提交成功，另一个在取得锁后发现订单已验收，报错 54719。实存从 3 增至 12，只有一条成功反馈和一条入库流水。此处的采购编号与演示库 P004 相同，两者属于不同数据库，不能合并对账。
+
+\lead{混用新旧入口。}
+复验还发现，直接调用旧过程曾能提前收货或让预测申请一直待审。我们在第四阶段库的申请表和采购单头上增加更新检查，仅允许指定审批、验收过程以无登录的库内身份修改预测关联单据。复测中旧审批报 54723，旧收货及其网页包装过程报 54724，普通采购仍可正常完成。
+
+
+\clearpage
+\section{实验总结与学期项目回顾}
+\subsection{本阶段实验结果与主要问题}
+
+回看第 14 周的退款问题和第 17 周的补货验收，我们发现两者有一个相似之处。顾客拿到了多少退款，查实退字段即可，但核对是否退对了，还要回到取消当时的活动规则。仓库增加了多少件，查库存流水即可，但核对为什么增加这些商品，还要知道当时看到了哪次预测、店长最终批了多少。只保存最后一个数字，很多原本值得检查的问题就无从回答。
+
+这种区别直接影响了实验的验证方式。两轮生成的 30 条 SQL 全部能执行，真正按题目返回正确结果的分别为 13 条和 14 条。我们留下原始回答，再用截止时刻、列序和零成交商品来检查语义。预测与补货也分开评价。回归误差高于简单均值，仍可以验证这次预测能否完整写回、被正确选用和追溯。反过来，采购成功也不能证明我们已经选到了合适的预测方法。
+
+\subsection{整个学期的系统设计与演进}
+
+\begin{table}[H]\centering\small
+\caption{以一款同时支持现货和预购的商品为例回顾四个阶段}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+阶段 & 当时解决的问题 & 在后续实验中的用途\\
+\midrule
+第 1--4 周 & 建立商品、订单、采购和库存关系，用主外键与约束限制非法记录。 & 实存、预留、警戒线分开记录，能够解释为什么货架上有货却不能全部出售。\\
+第 5--9 周 & 复查 ER 模型与函数依赖，迁移采购约束，开发分角色的 Flask 工作台。 & 区分普通补货和预购采购，明确店长、仓管及收银员各自在何时操作单据。\\
+第 10--13 周 & 将结账与入库写成事务，增加审计触发器，验证隔离级别、死锁和并发争购。 & 预测补货可直接复用原验收过程，并在库存流水中检查重复入库。\\
+第 14--17 周 & 使用历史记录核对自然语言查询，构造销量序列，发布预测并记录采购决定。 & 从一条入库流水回查采购、决策和预测时的库存，区分原建议与实际执行。\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+第二阶段检查函数依赖时，我们保留了原有 15 张业务表，实际迁移集中于采购约束。例如普通补货不关联预购活动，采购状态也移除了部分到货。到第四阶段，这两个看似局部的决定分别影响了在途量筛选和 P004 少送时的处理。如果允许分批到货，待收量、单据状态、成功反馈的唯一性都要随之重新考虑。
+
+\clearpage
+\subsection{项目局限与改进方向}
+
+\lead{销量与需求之间还有距离。}
+本次使用合成客流，且 P006 最后一周的零销量由我们特意设置。实际门店中，连续几天没有成交也可能是商品缺货。仅看订单无法区分这两种原因。进一步实验可以在每天闭店时保留可售量和缺货时段，先辨认有货却未成交的日期，再比较不同补零方式是否改变预测结果。若要评价假期效应，还需要覆盖多个假期的历史窗口，并把至少一次假期留给测试。
+
+\lead{采购规则受配送时间约束。}
+次日预测能够用于本次采购，取决于供应商可以在开店前送达。若备货周期延长到三天，仅把今日预测乘以三会忽略不同日期的变化，也无法正确扣除分日到达的在途商品。届时需要把预测区间延长到实际配送周期，并分别记录每天的预计收货与需求。门店警戒线目前只是初始安全库存，尚未根据缺货损失和积压成本作过校准。
+
+\lead{数据库内的验证仍有明确范围。}
+本次只在单门店独立实验库中回放固定营业日。预测发布与采购过程共用事务级应用锁，便于检查两个会话对同一批业务的竞争，但没有测试多门店的吞吐量。若后续将预测接入工作台，还要明确页面展示的批次何时失效，以及店长打开审批页后库存发生变化时如何提醒重新核对。
+
+\subsection{AI 辅助开发与实验反思}
+
+本阶段有两种不同的 AI 使用场景。在自然语言查询实验中，模型生成的语句本身就是观察对象。模型第二轮把标价放在名称之前，即使人工交换两列十分容易，也要保留原始顺序，否则就无法观察到这次退步。第 14 周留有 15 题的人工判断记录，AI 协助补充了其中 5 题的依据，并另存 Q01 修正版。现有材料未完整记录每步人工核查与两轮调用的先后次序，后续自动复验也无法还原当时的操作。
+
+在实现阶段，小组确定了销量口径、安全库存、店长审批、整单验收和失败留痕规则。Codex 参与了样例构造、Python 与 SQL 实现、脚本执行、图表及报告整理。第 16、17 周的回滚和并发结论依据独立库自动化测试，未将其计作逐项人工操作。分工与各次修改的范围另见随附的 AI 辅助记录。
+
+对我们而言，最有用的一次检查是重新从旧入口调用采购过程。沿新流程走一遍，单头、明细、库存和反馈都能对应，换一个入口却曾出现库存已经增加、预测决策仍未完成的情况。以后遇到多条路径共用一张业务表，我们会先列出哪些操作可以改变这条记录，再检查每种操作成功或失败以后，关联的其他表应该分别处于什么状态。
+
+\end{document}
